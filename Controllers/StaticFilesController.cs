@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Services;
 
@@ -34,6 +35,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <param name="fileName">Model file name (e.g., Box.glb)</param>
         /// <returns>3D model file</returns>
         [HttpGet("{fileName}")]
+        [AllowAnonymous]
         public async Task<ActionResult> GetFile(string fileName)
         {
             try

@@ -14,6 +14,7 @@ namespace SW.PC.API.Backend.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Authorize(Roles = "Administrator,SuperAdmin")]
     public class BackupController : ControllerBase
     {
         private readonly ILogger<BackupController> _logger;

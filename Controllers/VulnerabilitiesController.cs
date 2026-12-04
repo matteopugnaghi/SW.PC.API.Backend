@@ -1,6 +1,8 @@
 // 🛡️ Vulnerability Scanner Controller - EU CRA Compliance
 // REST API for vulnerability scanning operations
 
+using SW.PC.API.Backend.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
 using SW.PC.API.Backend.Services;
@@ -32,6 +34,7 @@ public class VulnerabilitiesController : ControllerBase
     /// <response code="200">Returns scanner status</response>
     [HttpGet("status")]
     [ProducesResponseType(typeof(VulnerabilityScanStatus), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_VulnScanner", "InfoPanel_VulnReport", "InfoPanel_ExternalServices" }, "view")]
     public async Task<ActionResult<VulnerabilityScanStatus>> GetStatus()
     {
         try
@@ -55,6 +58,7 @@ public class VulnerabilitiesController : ControllerBase
     [HttpPost("scan")]
     [ProducesResponseType(typeof(VulnerabilityScanResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [RequireModulePermission("InfoPanel_VulnScanner", "view")]
     public async Task<ActionResult<VulnerabilityScanResult>> Scan()
     {
         try
@@ -94,6 +98,7 @@ public class VulnerabilitiesController : ControllerBase
     /// <response code="200">Returns list of vulnerabilities</response>
     [HttpGet("list")]
     [ProducesResponseType(typeof(List<Vulnerability>), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_VulnScanner", "InfoPanel_VulnReport" }, "view")]
     public async Task<ActionResult<List<Vulnerability>>> GetVulnerabilities()
     {
         try
@@ -115,6 +120,7 @@ public class VulnerabilitiesController : ControllerBase
     /// <returns>Filtered list of vulnerabilities</returns>
     [HttpGet("list/{severity}")]
     [ProducesResponseType(typeof(List<Vulnerability>), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_VulnScanner", "InfoPanel_VulnReport" }, "view")]
     public async Task<ActionResult<List<Vulnerability>>> GetVulnerabilitiesBySeverity(string severity)
     {
         try
@@ -151,6 +157,7 @@ public class VulnerabilitiesController : ControllerBase
     /// <returns>Vulnerability summary report</returns>
     [HttpGet("report")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_VulnScanner", "InfoPanel_VulnReport" }, "view")]
     public async Task<ActionResult> GetReport()
     {
         try
@@ -199,6 +206,7 @@ public class VulnerabilitiesController : ControllerBase
     /// </summary>
     [HttpGet("enabled")]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_VulnScanner", "InfoPanel_VulnReport", "InfoPanel_ExternalServices" }, "view")]
     public ActionResult<object> IsEnabled()
     {
         return Ok(new 

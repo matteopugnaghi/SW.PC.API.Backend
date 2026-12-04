@@ -244,6 +244,9 @@ builder.Services.AddCors(options =>
               })
               .AllowAnyHeader()
               .AllowAnyMethod()
+              // La pantalla distingue "token de sesión rechazado" de otros 401 por esta cabecera;
+              // desde otro origen (desarrollo, puerto 3001) el navegador solo la deja leer si se expone.
+              .WithExposedHeaders("WWW-Authenticate")
               .AllowCredentials();  // Necesario para SignalR
     });
     
@@ -279,10 +282,13 @@ builder.Services.AddSignalR(options =>
 });
 
 // Configure JWT Authentication
-// Los valores deben coincidir con la configuración de Excel (Auth_JwtSecretKey, Auth_JwtIssuer, Auth_JwtAudience)
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "AquafrischSupervisorSecretKey2024!Min32Chars";
+// La clave que firma los tokens es propia de cada instalación (IJwtSigningKeyProvider):
+// no está en appsettings ni en el Excel.
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "AquafrischSupervisor";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "AquafrischClients";
+
+builder.Services.AddJwtSigningKey(
+    Path.Combine(builder.Environment.ContentRootPath, "Data", "security", "jwt-signing.key"));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -294,8 +300,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
             ValidIssuer = jwtIssuer,
-            ValidAudience = jwtAudience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+            ValidAudience = jwtAudience
         };
         
         // Configuración para SignalR con JWT
@@ -312,11 +317,36 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
                 
                 return Task.CompletedTask;
+            },
+            // 🔒 Una sesión cerrada (logout, cierre por el administrador, inactividad, otro equipo
+            // que toma el control) deja de valer aunque el token no haya caducado. En /hubs lo
+            // comprueba el propio hub al conectar, para poder avisar antes de cortar.
+            OnTokenValidated = async context =>
+            {
+                if (context.HttpContext.Request.Path.StartsWithSegments("/hubs")) return;
+
+                var sessions = context.HttpContext.RequestServices
+                    .GetRequiredService<SW.PC.API.Backend.Authorization.ISessionRevocationChecker>();
+                if (await sessions.IsSessionClosedAsync(context.HttpContext))
+                {
+                    context.Fail("Sesión cerrada");
+                }
             }
         };
-    });
+    })
+    // Sesión de soporte («Llamar a Aquafrisch»): esquema adicional, solo para las acciones que lo nombran.
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions,
+               SW.PC.API.Backend.Authorization.SupportSessionAuthenticationHandler>(
+        SW.PC.API.Backend.Authorization.SupportSessionDefaults.AuthenticationScheme, null);
 
-builder.Services.AddAuthorization();
+builder.Services.AddSingleton<ISupportSessionStore>(_ => new SupportSessionStore());
+builder.Services.AddSingleton<SW.PC.API.Backend.Authorization.ISessionRevocationChecker>(sp =>
+    new SW.PC.API.Backend.Authorization.SessionRevocationChecker(
+        sp.GetRequiredService<ILogger<SW.PC.API.Backend.Authorization.SessionRevocationChecker>>()));
+builder.Services.AddSingleton<ISystemCommandRunner, SystemCommandRunner>();
+
+// 🔒 API cerrada por defecto: un endpoint sin atributo exige sesión (ver ApiAuthorization).
+builder.Services.AddAuthorization(SW.PC.API.Backend.Authorization.ApiAuthorization.Configure);
 
 // Configure PlcPolling settings
 builder.Services.Configure<PlcPollingConfiguration>(
@@ -1316,8 +1346,13 @@ app.UseAuthorization();
 // Map Controllers
 app.MapControllers();
 
+// 🩺 Comprobación de estado pública (vigilante del kiosco, pantalla de login). No revela nada.
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+
 // Map SignalR Hub
-app.MapHub<ScadaHub>("/hubs/scada").DisableRateLimiting();
+// Público a nivel de endpoint a propósito: ScadaHub.OnConnectedAsync corta toda conexión
+// sin JWT válido y deja constancia del motivo en el log.
+app.MapHub<ScadaHub>("/hubs/scada").DisableRateLimiting().AllowAnonymous();
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 🌐 SPA FALLBACK - React Router Support
@@ -1325,10 +1360,11 @@ app.MapHub<ScadaHub>("/hubs/scada").DisableRateLimiting();
 // For React SPA: any route not matching API or static files falls back to index.html
 // This allows React Router to handle client-side routing
 // 🔄 no-cache: mismo motivo que en UseStaticFiles (paneles kiosco con index viejo)
+// La página de la aplicación es pública (contiene la pantalla de login).
 app.MapFallbackToFile("index.html", new StaticFileOptions
 {
     OnPrepareResponse = ctx => ctx.Context.Response.Headers["Cache-Control"] = "no-cache"
-});
+}).AllowAnonymous();
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 📋 AUDIT LOG: System Startup & Shutdown Events (EU CRA / CADRA Compliance)
@@ -1346,6 +1382,20 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
         null, "System");
     
     app.Logger.LogInformation("📋 System startup logged to ALL projects");
+
+    // 🔑 Si en este arranque se generó la clave que firma los tokens (primera vez, o la guardada
+    // no se pudo leer), queda constancia: las sesiones anteriores dejan de valer.
+    var jwtSigningKey = app.Services.GetRequiredService<IJwtSigningKeyProvider>();
+    jwtSigningKey.GetKey();
+    if (jwtSigningKey.WasGenerated)
+    {
+        await auditLogService.LogToAllProjectsAsync(
+            AuditCategory.Security,
+            AuditAction.ConfigChange,
+            AuditResult.Warning,
+            "Clave de firma de tokens de sesión generada para esta instalación; las sesiones anteriores dejan de valer",
+            null, "System");
+    }
     
     // 🔴 Register System Shutdown Event - 🌐 A todos los proyectos
     app.Lifetime.ApplicationStopping.Register(() =>

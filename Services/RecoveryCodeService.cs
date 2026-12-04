@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -71,7 +72,10 @@ public class RecoveryCodeService : IRecoveryCodeService
         // Normalizar inputs
         var normalizedInstallation = installationId.ToUpperInvariant().Trim();
         var normalizedUsername = username.ToLowerInvariant().Trim();
-        var dateString = date.ToString("yyyy-MM-dd"); // Solo fecha, sin hora
+        // Solo fecha, sin hora. Calendario gregoriano siempre: con el calendario regional de
+        // Windows (budista, Um al-Qura...) el año sería otro y el código no coincidiría con
+        // el que genera Aquafrisch.
+        var dateString = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         
         // Crear string a hashear
         var dataToHash = $"{normalizedInstallation}|{normalizedUsername}|{dateString}|{AQUAFRISCH_SECRET}";
@@ -229,4 +233,16 @@ public class RecoveryCodeResponse
     public bool Success { get; set; }
     public string Message { get; set; } = string.Empty;
     public bool MustChangePassword { get; set; }
+
+    /// <summary>
+    /// Motivo del rechazo, independiente del idioma: invalid_code, password_policy, reset_failed.
+    /// </summary>
+    public string? ErrorCode { get; set; }
+
+    /// <summary>
+    /// Con ErrorCode = password_policy: qué requisitos no cumple (ver PasswordValidationResult.ErrorCodes).
+    /// </summary>
+    public string[]? PasswordErrors { get; set; }
+
+    public int? PasswordMinLength { get; set; }
 }

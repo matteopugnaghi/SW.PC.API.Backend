@@ -17,6 +17,8 @@ namespace SW.PC.API.Backend.Controllers
             _logger = logger;
         }
         
+#if DEBUG
+        // Solo en la compilación de depuración: no existe en lo que se publica.
         /// <summary>
         /// Crear un archivo Excel de ejemplo con datos de prueba
         /// </summary>
@@ -95,5 +97,6 @@ namespace SW.PC.API.Backend.Controllers
                 return StatusCode(500, ex.Message);
             }
         }
+#endif
     }
 }

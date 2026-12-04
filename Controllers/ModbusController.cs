@@ -1,3 +1,4 @@
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models.Modbus;
@@ -26,6 +27,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Modbus runtime status (server + external sources).</summary>
         [HttpGet("status")]
         [ProducesResponseType(typeof(ModbusStatus), StatusCodes.Status200OK)]
+        [RequireModulePermission("ModbusView", "view")]
         public ActionResult<ModbusStatus> GetStatus()
         {
             if (!_modbusService.IsEnabled)
@@ -36,6 +38,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Modbus configuration (from Excel). No secrets exposed.</summary>
         [HttpGet("config")]
         [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+        [RequireModulePermission("ModbusView", "view")]
         public ActionResult GetConfig()
         {
             var c = _modbusService.GetConfig();
@@ -55,6 +58,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Loaded Modbus variables (register mapping).</summary>
         [HttpGet("variables")]
         [ProducesResponseType(typeof(List<ModbusVariable>), StatusCodes.Status200OK)]
+        [RequireModulePermission("ModbusView", "view")]
         public ActionResult<List<ModbusVariable>> GetVariables()
         {
             if (!_modbusService.IsEnabled) return Ok(new { enabled = false });
@@ -64,6 +68,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Loaded Modbus alarms.</summary>
         [HttpGet("alarms")]
         [ProducesResponseType(typeof(List<ModbusAlarm>), StatusCodes.Status200OK)]
+        [RequireModulePermission("ModbusView", "view")]
         public ActionResult<List<ModbusAlarm>> GetAlarms()
         {
             if (!_modbusService.IsEnabled) return Ok(new { enabled = false });
@@ -73,6 +78,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Current engineering values of all Modbus variables/alarms.</summary>
         [HttpGet("values")]
         [ProducesResponseType(typeof(Dictionary<string, object?>), StatusCodes.Status200OK)]
+        [RequireModulePermission("ModbusView", "view")]
         public ActionResult GetValues()
         {
             if (!_modbusService.IsEnabled) return Ok(new { enabled = false });

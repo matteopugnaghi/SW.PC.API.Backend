@@ -26,17 +26,23 @@ public class RecoveryController : ControllerBase
     private readonly IRecoveryCodeService _recoveryCodeService;
     private readonly IAuthenticationService _authService;
     private readonly IAuditLogService _auditLog;
+    private readonly IExcelConfigService _excelConfigService;
+    private readonly IRequestProjectContext _projectContext;
     private readonly ILogger<RecoveryController> _logger;
 
     public RecoveryController(
         IRecoveryCodeService recoveryCodeService,
         IAuthenticationService authService,
         IAuditLogService auditLog,
+        IExcelConfigService excelConfigService,
+        IRequestProjectContext projectContext,
         ILogger<RecoveryController> logger)
     {
         _recoveryCodeService = recoveryCodeService;
         _authService = authService;
         _auditLog = auditLog;
+        _excelConfigService = excelConfigService;
+        _projectContext = projectContext;
         _logger = logger;
     }
 
@@ -109,7 +115,23 @@ public class RecoveryController : ControllerBase
                 return BadRequest(new RecoveryCodeResponse
                 {
                     Success = false,
+                    ErrorCode = "invalid_code",
                     Message = "Código de recuperación inválido o expirado. Contacte a Aquafrisch para obtener un nuevo código."
+                });
+            }
+
+            // El código es bueno pero la contraseña no cumple la política: se dice el motivo,
+            // para que el usuario no crea que el código que le han dado no vale.
+            var passwordCheck = _authService.ValidatePassword(request.NewPassword);
+            if (!passwordCheck.IsValid)
+            {
+                return BadRequest(new RecoveryCodeResponse
+                {
+                    Success = false,
+                    ErrorCode = "password_policy",
+                    PasswordErrors = passwordCheck.ErrorCodes.ToArray(),
+                    PasswordMinLength = _authService.GetConfiguration().PasswordMinLength,
+                    Message = "La contraseña no cumple los requisitos: " + string.Join(", ", passwordCheck.Errors)
                 });
             }
 
@@ -123,6 +145,7 @@ public class RecoveryController : ControllerBase
                 return BadRequest(new RecoveryCodeResponse
                 {
                     Success = false,
+                    ErrorCode = "reset_failed",
                     Message = resetResult.Message ?? "Error al resetear la contraseña"
                 });
             }
@@ -166,15 +189,17 @@ public class RecoveryController : ControllerBase
     /// </summary>
     [HttpGet("info")]
     [ProducesResponseType(typeof(RecoveryInfoResponse), 200)]
-    public ActionResult<RecoveryInfoResponse> GetRecoveryInfo()
+    public async Task<ActionResult<RecoveryInfoResponse>> GetRecoveryInfo()
     {
         var installationId = _recoveryCodeService.GetInstallationId();
+        // Mismo origen que la ventana «Llamar a Aquafrisch» (api/support/info): System Config.
+        var config = await _excelConfigService.LoadSystemConfigurationAsync(_projectContext.ExcelConfigPath);
 
         return Ok(new RecoveryInfoResponse
         {
             InstallationId = installationId,
-            SupportPhone = "+34 XXX XXX XXX", // Configurar en appsettings
-            SupportEmail = "soporte@aquafrisch.com",
+            SupportPhone = config.SupportPhoneNumber,
+            SupportEmail = config.SupportEmail,
             Instructions = new[]
             {
                 "1. Llame al teléfono de soporte de Aquafrisch",
@@ -183,26 +208,6 @@ public class RecoveryController : ControllerBase
                 "4. Recibirá un código de recuperación válido por 24 horas",
                 "5. Introduzca el código y su nueva contraseña"
             }
-        });
-    }
-
-    /// <summary>
-    /// 🔧 DEBUG: Generar código para verificar algoritmo (SOLO DESARROLLO)
-    /// </summary>
-    [HttpGet("debug-generate/{username}")]
-    public ActionResult DebugGenerateCode(string username)
-    {
-        var installationId = _recoveryCodeService.GetInstallationId();
-        var todayCode = _recoveryCodeService.GenerateRecoveryCode(installationId, username, DateTime.Today);
-        var dateString = DateTime.Today.ToString("yyyy-MM-dd");
-        
-        return Ok(new 
-        { 
-            installationId,
-            username = username.ToLowerInvariant().Trim(),
-            date = dateString,
-            expectedCode = todayCode,
-            note = "SOLO PARA DEBUG - ELIMINAR EN PRODUCCIÓN"
         });
     }
 

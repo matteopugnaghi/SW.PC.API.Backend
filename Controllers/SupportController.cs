@@ -16,7 +16,9 @@
 // 5. Usuario introduce Response Code → acceso temporal a herramientas
 // ============================================================================
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using SW.PC.API.Backend.Services;
@@ -43,22 +45,24 @@ namespace SW.PC.API.Backend.Controllers
         // DIFERENTE del secret de recovery para separar responsabilidades
         private const string AQUAFRISCH_SUPPORT_SECRET = "AQF-2024-SUPP0RT-T00LS-K3Y";
 
-        // Cache de sesiones de soporte temporales (in-memory)
-        private static readonly Dictionary<string, SupportSession> _activeSessions = new();
-        private static readonly object _sessionsLock = new();
+        // Sesiones de soporte temporales: en memoria, compartidas con la autenticación
+        // de las herramientas del sistema (SupportSessionAuthenticationHandler)
+        private readonly ISupportSessionStore _sessions;
 
         public SupportController(
             ILogger<SupportController> logger,
             IExcelConfigService excelConfigService,
             IConfiguration configuration,
             IRequestProjectContext projectContext,
-            IAuditLogService auditLog)
+            IAuditLogService auditLog,
+            ISupportSessionStore sessions)
         {
             _logger = logger;
             _excelConfigService = excelConfigService;
             _configuration = configuration;
             _projectContext = projectContext;
             _auditLog = auditLog;
+            _sessions = sessions;
         }
 
         /// <summary>
@@ -79,15 +83,26 @@ namespace SW.PC.API.Backend.Controllers
         /// Muestra: Installation ID, Challenge Code, Teléfono, Email
         /// </summary>
         [HttpGet("info")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetSupportInfo()
         {
             var config = await GetSystemConfigAsync();
+
+            // Fecha y hora del reloj con el que este servidor valida los códigos. La pantalla
+            // muestra estas, no las del navegador: quien genera el código en Aquafrisch tiene
+            // que usar las de la máquina, que puede estar en otra zona horaria o abrirse
+            // desde otro equipo.
+            var now = DateTime.Now;
+            var systemDate = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var systemDateTime = now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
 
             if (!config.SupportUnlockEnabled)
             {
                 return Ok(new
                 {
                     enabled = false,
+                    systemDate,
+                    systemDateTime,
                     message = "Soporte remoto deshabilitado en esta instalación"
                 });
             }
@@ -102,6 +117,8 @@ namespace SW.PC.API.Backend.Controllers
                 challengeCode = challengeCode,
                 phoneNumber = config.SupportPhoneNumber,
                 email = config.SupportEmail,
+                systemDate,
+                systemDateTime,
                 validForMinutes = 60, // Challenge válido por 1 hora
                 message = "Llame a Aquafrisch y proporcione el ID de instalación y el código de desafío"
             });
@@ -115,6 +132,8 @@ namespace SW.PC.API.Backend.Controllers
         /// Si es válido, crea una sesión temporal de acceso a herramientas
         /// </summary>
         [HttpPost("verify-code")]
+        [AllowAnonymous]
+        [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth")] // 🔒 mismo límite estricto que login y recuperación
         public async Task<IActionResult> VerifyCode([FromBody] VerifyCodeRequest request)
         {
             var config = await GetSystemConfigAsync();
@@ -149,30 +168,12 @@ namespace SW.PC.API.Backend.Controllers
             }
 
             // Crear sesión temporal
-            var sessionId = Guid.NewGuid().ToString("N")[..16].ToUpper();
-            var expiresAt = DateTime.Now.AddMinutes(config.SupportUnlockDurationMinutes);
-
-            lock (_sessionsLock)
-            {
-                // Limpiar sesiones expiradas
-                var expiredKeys = _activeSessions
-                    .Where(kvp => kvp.Value.ExpiresAt < DateTime.Now)
-                    .Select(kvp => kvp.Key)
-                    .ToList();
-                foreach (var key in expiredKeys)
-                {
-                    _activeSessions.Remove(key);
-                }
-
-                _activeSessions[sessionId] = new SupportSession
-                {
-                    SessionId = sessionId,
-                    InstallationId = config.InstallationId,
-                    CreatedAt = DateTime.Now,
-                    ExpiresAt = expiresAt,
-                    ClientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"
-                };
-            }
+            var session = _sessions.Create(
+                config.InstallationId,
+                clientIp,
+                TimeSpan.FromMinutes(config.SupportUnlockDurationMinutes));
+            var sessionId = session.SessionId;
+            var expiresAt = session.ExpiresAt;
 
             _logger.LogWarning("✅ Sesión de soporte creada: {SessionId} para {InstallationId}, expira: {ExpiresAt}",
                 sessionId, config.InstallationId, expiresAt);
@@ -209,28 +210,20 @@ namespace SW.PC.API.Backend.Controllers
         /// Verifica si una sesión de soporte está activa
         /// </summary>
         [HttpGet("session/{sessionId}")]
+        [AllowAnonymous]
         public IActionResult CheckSession(string sessionId)
         {
-            lock (_sessionsLock)
+            var session = _sessions.GetValid(sessionId);
+            if (session != null)
             {
-                if (_activeSessions.TryGetValue(sessionId, out var session))
+                var remainingMinutes = (session.ExpiresAt - DateTime.Now).TotalMinutes;
+                return Ok(new
                 {
-                    if (session.ExpiresAt > DateTime.Now)
-                    {
-                        var remainingMinutes = (session.ExpiresAt - DateTime.Now).TotalMinutes;
-                        return Ok(new
-                        {
-                            valid = true,
-                            sessionId = session.SessionId,
-                            expiresAt = session.ExpiresAt,
-                            remainingMinutes = Math.Round(remainingMinutes, 1)
-                        });
-                    }
-                    else
-                    {
-                        _activeSessions.Remove(sessionId);
-                    }
-                }
+                    valid = true,
+                    sessionId = session.SessionId,
+                    expiresAt = session.ExpiresAt,
+                    remainingMinutes = Math.Round(remainingMinutes, 1)
+                });
             }
 
             return Ok(new { valid = false, message = "Sesión no válida o expirada" });
@@ -243,25 +236,24 @@ namespace SW.PC.API.Backend.Controllers
         /// Termina manualmente una sesión de soporte
         /// </summary>
         [HttpPost("end-session/{sessionId}")]
+        [AllowAnonymous]
         public IActionResult EndSession(string sessionId)
         {
-            lock (_sessionsLock)
+            if (_sessions.Remove(sessionId))
             {
-                if (_activeSessions.Remove(sessionId))
-                {
-                    _logger.LogInformation("🔒 Sesión de soporte terminada manualmente: {SessionId}", sessionId);
-                    return Ok(new { success = true, message = "Sesión terminada" });
-                }
+                _logger.LogInformation("🔒 Sesión de soporte terminada manualmente: {SessionId}", sessionId);
+                return Ok(new { success = true, message = "Sesión terminada" });
             }
 
             return NotFound(new { success = false, message = "Sesión no encontrada" });
         }
 
+#if DEBUG
         // ========================================
-        // GET: api/support/generate-response (SOLO DESARROLLO/TESTING)
+        // GET: api/support/generate-response (SOLO COMPILACIÓN DE DEPURACIÓN)
         // ========================================
         /// <summary>
-        /// ⚠️ SOLO PARA DESARROLLO/TESTING
+        /// ⚠️ SOLO PARA DESARROLLO/TESTING: no existe en la compilación que se publica.
         /// Genera el código de respuesta que Aquafrisch proporcionaría
         /// En producción, esto lo haría Aquafrisch con Tools/GenerateSupportCode.ps1
         /// </summary>
@@ -288,6 +280,7 @@ namespace SW.PC.API.Backend.Controllers
                 note = "En producción, usar Tools/GenerateSupportCode.ps1"
             });
         }
+#endif
 
         // ========================================
         // Métodos de generación/verificación de códigos
@@ -301,7 +294,7 @@ namespace SW.PC.API.Backend.Controllers
         private string GenerateChallengeCode(string installationId)
         {
             // Usar la hora actual redondeada (válido por 1 hora)
-            var hourSlot = DateTime.Now.ToString("yyyyMMddHH");
+            var hourSlot = DateTime.Now.ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
             var data = $"{installationId.ToUpperInvariant()}|{hourSlot}|CHALLENGE|{AQUAFRISCH_SUPPORT_SECRET}";
             
             return ComputeHmacCode(data, 6);
@@ -312,7 +305,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         private string GenerateResponseCode(string installationId)
         {
-            var hourSlot = DateTime.Now.ToString("yyyyMMddHH");
+            var hourSlot = DateTime.Now.ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
             var data = $"{installationId.ToUpperInvariant()}|{hourSlot}|RESPONSE|{AQUAFRISCH_SUPPORT_SECRET}";
             
             return ComputeHmacCode(data, 8);
@@ -327,7 +320,7 @@ namespace SW.PC.API.Backend.Controllers
             var normalizedCode = providedCode.ToUpperInvariant().Replace("-", "").Replace(" ", "");
             
             // Verificar hora actual
-            var currentSlot = DateTime.Now.ToString("yyyyMMddHH");
+            var currentSlot = DateTime.Now.ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
             var expectedCode = ComputeHmacCode(
                 $"{installationId.ToUpperInvariant()}|{currentSlot}|RESPONSE|{AQUAFRISCH_SUPPORT_SECRET}", 8);
             
@@ -337,7 +330,7 @@ namespace SW.PC.API.Backend.Controllers
             }
 
             // Verificar hora anterior (por si generaron el código hace poco y cambió la hora)
-            var previousSlot = DateTime.Now.AddHours(-1).ToString("yyyyMMddHH");
+            var previousSlot = DateTime.Now.AddHours(-1).ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
             var previousCode = ComputeHmacCode(
                 $"{installationId.ToUpperInvariant()}|{previousSlot}|RESPONSE|{AQUAFRISCH_SUPPORT_SECRET}", 8);
             
@@ -365,14 +358,5 @@ namespace SW.PC.API.Backend.Controllers
     public class VerifyCodeRequest
     {
         public string ResponseCode { get; set; } = "";
-    }
-
-    public class SupportSession
-    {
-        public string SessionId { get; set; } = "";
-        public string InstallationId { get; set; } = "";
-        public DateTime CreatedAt { get; set; }
-        public DateTime ExpiresAt { get; set; }
-        public string ClientIp { get; set; } = "";
     }
 }

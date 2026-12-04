@@ -6,6 +6,7 @@
 // Frontend lo consume al login para renderizar badge AquarIA BASIC/PRO.
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -85,7 +86,6 @@ namespace SW.PC.API.Backend.Controllers
         /// DEC-026: continuousReadTime hora del job nocturno Continuous.
         /// </summary>
         [HttpGet("info")]
-        [AllowAnonymous]
         public async Task<IActionResult> GetInfoAsync()
         {
             string tier = string.IsNullOrWhiteSpace(_smmOptions.Tier) ? "Gama1" : _smmOptions.Tier;
@@ -133,7 +133,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Catálogo de grupos SMM (paneles del dashboard).</summary>
         [HttpGet("groups")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetGroupsAsync()
         {
             using var db = _dbFactory.CreateDbContext();
@@ -155,7 +155,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Variables de un grupo (incluye fórmulas y umbrales).</summary>
         [HttpGet("groups/{groupId:int}/variables")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetGroupVariablesAsync(int groupId)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -175,7 +175,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Ciclos de un grupo (filtra borrados, DEC-023). Incluye snapshot de variables capturadas al cierre.</summary>
         [HttpGet("groups/{groupId:int}/cycles")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetGroupCyclesAsync(int groupId, [FromQuery] int take = 100)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -289,7 +289,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Lecturas recientes de una variable.</summary>
         [HttpGet("variables/{variableId:int}/readings")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetVariableReadingsAsync(int variableId, [FromQuery] int take = 200)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -326,7 +326,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Filtros opcionales: from/to (ISO 8601 UTC).
         /// </summary>
         [HttpGet("groups/{groupId:int}/readings/recent")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetGroupRecentReadingsAsync(
             int groupId,
             [FromQuery] int take = 30,
@@ -393,7 +393,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Elementos físicos del catálogo.</summary>
         [HttpGet("elements")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetElementsAsync()
         {
             using var db = _dbFactory.CreateDbContext();
@@ -543,7 +543,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Predicciones (DEC-022 — vacía en BASIC, poblada en PRO).</summary>
         [HttpGet("predictions")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetPredictionsAsync([FromQuery] bool includeResolved = false)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -567,7 +567,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Snapshot manual Continuous (DEC-026 punto 6).</summary>
         [HttpPost("continuous/snapshot-now")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> SnapshotNowAsync()
         {
             try
@@ -593,7 +593,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Devuelve cuántas filas se han actualizado.
         /// </summary>
         [HttpPost("admin/reset-wrap-tracking")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> ResetWrapTrackingAsync([FromQuery] int? varId = null, [FromQuery] string? varName = null)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -629,7 +629,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Si hay varias variables con el mismo VarName devuelve TODAS (para detectar duplicados).
         /// </summary>
         [HttpGet("admin/wrap-tracking-state")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> GetWrapTrackingStateAsync([FromQuery] string varName, [FromQuery] int lastReadings = 10)
         {
             if (string.IsNullOrWhiteSpace(varName))
@@ -667,7 +667,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Soft-delete de un ciclo (DEC-023 punto 6). Status sigue INMUTABLE.</summary>
         [HttpDelete("cycles/{cycleId:int}")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> SoftDeleteCycleAsync(int cycleId, [FromBody] SoftDeleteCycleRequest req)
         {
             if (req == null || string.IsNullOrWhiteSpace(req.Reason) || req.Reason.Length < 10)
@@ -697,7 +697,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Soft-delete masivo de TODOS los ciclos de un grupo (DEC-023). Solo Admin/SuperAdmin.</summary>
         [HttpDelete("groups/{groupId:int}/cycles")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> SoftDeleteAllGroupCyclesAsync(int groupId, [FromBody] SoftDeleteCycleRequest req)
         {
             if (req == null || string.IsNullOrWhiteSpace(req.Reason) || req.Reason.Length < 10)
@@ -837,7 +837,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Hard delete sobre los datos previos (irreversible). Admin/SuperAdmin.
         /// </summary>
         [HttpDelete("interventions/all")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> DeleteAllInterventionsAsync([FromBody] SoftDeleteCycleRequest req)
         {
             if (req == null || string.IsNullOrWhiteSpace(req.Reason) || req.Reason.Length < 10)
@@ -1051,7 +1051,7 @@ namespace SW.PC.API.Backend.Controllers
         /// en el Excel (cascada SQLite a ciclos/readings/intervenciones asociados).
         /// </summary>
         [HttpPost("sync-from-excel")]
-        [Authorize(Roles = "Admin,SuperAdmin")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> SyncFromExcelAsync([FromQuery] bool purgeMissing = false)
         {
             var excelPath = _projectContext.ExcelConfigPath;
@@ -1098,6 +1098,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Orden de tarjetas del dashboard guardado por el usuario actual.</summary>
         [HttpGet("layout")]
         [Authorize]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetDashboardLayoutAsync()
         {
             var userId = GetCurrentUserId();
@@ -1115,6 +1116,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Guarda el orden de tarjetas del dashboard del usuario actual.</summary>
         [HttpPut("layout")]
         [Authorize]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> SaveDashboardLayoutAsync([FromBody] SaveDashboardLayoutRequest req)
         {
             var userId = GetCurrentUserId();
@@ -1156,6 +1158,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Elimina la personalización: vuelve al orden por defecto.</summary>
         [HttpDelete("layout")]
         [Authorize]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> ResetDashboardLayoutAsync()
         {
             var userId = GetCurrentUserId();
@@ -1182,7 +1185,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Consumibles asociados a un elemento (catálogo Excel).</summary>
         [HttpGet("elements/{elementId:int}/consumables")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetElementConsumablesAsync(int elementId)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -1196,7 +1199,7 @@ namespace SW.PC.API.Backend.Controllers
 
         /// <summary>Histórico de intervenciones de un elemento.</summary>
         [HttpGet("elements/{elementId:int}/interventions")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetElementInterventionsAsync(int elementId, [FromQuery] int take = 100)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -1225,7 +1228,7 @@ namespace SW.PC.API.Backend.Controllers
         /// de Mantenimiento (evita N llamadas con N=miles).
         /// </summary>
         [HttpGet("interventions/batch")]
-        [AllowAnonymous]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> GetAllInterventionsBatchAsync([FromQuery] int takePerElement = 100)
         {
             using var db = _dbFactory.CreateDbContext();
@@ -1269,6 +1272,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Crea una nueva intervención de mantenimiento + uso de consumibles.</summary>
         [HttpPost("interventions")]
         [Authorize]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> CreateInterventionAsync([FromBody] CreateInterventionRequest req)
         {
             if (req == null) return BadRequest(new { error = "body requerido" });
@@ -1375,6 +1379,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>Datos para PDF/print de un pedido de consumibles (frontend renderiza HTML).</summary>
         [HttpPost("orders/build")]
         [Authorize]
+        [RequireModulePermission("StatisticsView", "view")]
         public async Task<IActionResult> BuildConsumablesOrderAsync([FromBody] BuildOrderRequest req)
         {
             if (req == null || req.Items == null || req.Items.Count == 0)
@@ -1419,11 +1424,11 @@ namespace SW.PC.API.Backend.Controllers
         // Render HTML imprimible para móviles que escanean el QR del kiosko.
         // PC industrial sin internet → operario escanea QR con su móvil dentro
         // de la misma WiFi LAN → carga este HTML directamente desde backend.
-        // Anonymous: el QR no lleva token. El payload va en la URL (firmado a
-        // futuro si fuera necesario; ahora el contenido es solo lectura).
+        // 🔒 Exige sesión, como el resto de la API: hoy la pantalla no genera este enlace
+        // (el QR lleva un mailto:). Si se recupera el QR con enlace, hay que declarar esta
+        // acción pública a propósito (ver Tests/Authorization/ApiAuthorizationTests.cs).
         // ─────────────────────────────────────────────────────────────────────
         [HttpGet("orders/preview")]
-        [AllowAnonymous]
         public IActionResult OrderPreview([FromQuery(Name = "d")] string d)
         {
             if (string.IsNullOrWhiteSpace(d)) return Content("<html><body>missing payload</body></html>", "text/html; charset=utf-8");
@@ -1465,7 +1470,7 @@ namespace SW.PC.API.Backend.Controllers
                         var lq = line.TryGetProperty("q", out var qx) ? qx.GetRawText() : "0";
                         var lu = line.TryGetProperty("u", out var ux) ? ux.GetString() ?? "ud" : "ud";
                         var rowCls = ld.StartsWith("[ELEMENTO]") ? " class='element-row'" : "";
-                        sb.Append($"<tr{rowCls}><td><code>{System.Net.WebUtility.HtmlEncode(ls)}</code></td><td>{System.Net.WebUtility.HtmlEncode(ld)}</td><td class='qty'>{lq}</td><td>{System.Net.WebUtility.HtmlEncode(lu)}</td></tr>");
+                        sb.Append($"<tr{rowCls}><td><code>{System.Net.WebUtility.HtmlEncode(ls)}</code></td><td>{System.Net.WebUtility.HtmlEncode(ld)}</td><td class='qty'>{System.Net.WebUtility.HtmlEncode(lq)}</td><td>{System.Net.WebUtility.HtmlEncode(lu)}</td></tr>");
                     }
                 }
                 sb.Append("</tbody></table>");

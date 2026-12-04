@@ -11,6 +11,7 @@
 //    para la vista "MANUAL", de lo contrario no se podrán leer/escribir.
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
@@ -99,6 +100,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Configuración con elementos controlables</returns>
         [HttpGet("config")]
         [ProducesResponseType(typeof(ManualModeConfiguration), 200)]
+        [RequireModulePermission("ManualModeView", "view")]
         public async Task<ActionResult<ManualModeConfiguration>> GetManualModeConfiguration()
         {
             try
@@ -143,6 +145,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Diccionario de estados: ElementId -> bool</returns>
         [HttpGet("states")]
         [ProducesResponseType(typeof(ManualModeStatesResponse), 200)]
+        [RequireModulePermission("ManualModeView", "view")]
         public async Task<ActionResult<ManualModeStatesResponse>> ReadStatesFromPlc()
         {
             try
@@ -214,6 +217,7 @@ namespace SW.PC.API.Backend.Controllers
         [ProducesResponseType(typeof(object), 200)]
         [ProducesResponseType(400)]
         [ProducesResponseType(500)]
+        [RequireModulePermission("ManualModeView", "view")]
         public async Task<ActionResult> ToggleElement([FromBody] ManualModeToggleRequest request)
         {
             try
@@ -293,6 +297,7 @@ namespace SW.PC.API.Backend.Controllers
         [Authorize]
         [ProducesResponseType(typeof(object), 200)]
         [ProducesResponseType(500)]
+        [RequireModulePermission("ManualModeView", "view")]
         public async Task<ActionResult> DeactivateAll([FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ManualModeDeactivateAllRequest? request = null)
         {
             var reason = string.IsNullOrWhiteSpace(request?.Reason) ? "unspecified" : request!.Reason!;
@@ -380,6 +385,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpGet("image/{*imagePath}")]
         [ProducesResponseType(typeof(FileResult), 200)]
         [ProducesResponseType(404)]
+        [AllowAnonymous]
         public IActionResult GetElementImage(string imagePath)
         {
             try

@@ -420,13 +420,11 @@ namespace SW.PC.API.Backend.Services
                 var properties = typeof(SystemConfiguration).GetProperties(
                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
 
-                // Campos sensibles cuyo valor NO debe ir en claro al audit
-                var sensitiveFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    "AuthJwtSecretKey",
-                    "VulnScanApiKey",
-                    "BackupRemoteApiKey"
-                };
+                // Campos sensibles cuyo valor NO debe ir en claro al audit: los mismos que
+                // nunca salen por GET /api/config/system (ver SystemConfigurationRedactor)
+                var sensitiveFields = new HashSet<string>(
+                    SystemConfigurationRedactor.SecretProperties.Select(p => p.Name),
+                    StringComparer.OrdinalIgnoreCase);
 
                 foreach (var prop in properties)
                 {
@@ -3276,6 +3274,13 @@ namespace SW.PC.API.Backend.Services
                             case "auth_show_login_banner":
                                 config.AuthShowLoginBanner = paramValue?.ToLower() == "true" || paramValue == "1";
                                 break;
+                            case "authshowloginuserlist":
+                            case "auth_showloginuserlist":
+                            case "auth_show_login_user_list":
+                                // Vacío = valor por defecto (TRUE): no se oculta la lista por una celda sin rellenar
+                                if (!string.IsNullOrWhiteSpace(paramValue))
+                                    config.AuthShowLoginUserList = paramValue.Trim().ToLower() == "true" || paramValue.Trim() == "1";
+                                break;
                             case "authjwtsecretkey":
                             case "auth_jwtsecretkey":
                             case "auth_jwt_secret_key":
@@ -3501,11 +3506,11 @@ namespace SW.PC.API.Backend.Services
                                 break;
                             case "supportphonenumber":
                             case "support_phone_number":
-                                config.SupportPhoneNumber = paramValue ?? "+34 900 123 456";
+                                config.SupportPhoneNumber = paramValue ?? SystemConfiguration.DefaultSupportPhoneNumber;
                                 break;
                             case "supportemail":
                             case "support_email":
-                                config.SupportEmail = paramValue ?? "soporte@aquafrisch.com";
+                                config.SupportEmail = paramValue ?? SystemConfiguration.DefaultSupportEmail;
                                 break;
                             case "supportunlockdurationminutes":
                             case "support_unlock_duration_minutes":

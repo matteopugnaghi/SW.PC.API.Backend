@@ -11,8 +11,7 @@
 // pathLen=0, 20 años) y se persiste en {ContentRoot}/Data/mtls/machine-ca.pfx.
 // ⚠️ La clave privada de la CA NUNCA sale del servidor (el ClientSetup solo
 //    envía un CSR; la clave del equipo se genera no-exportable en su store).
-// Nota de postura: el PFX se protege por ACL del sistema de ficheros, en línea
-// con el resto de secretos del servidor (p. ej. Jwt:Key en appsettings).
+// Nota de postura: el PFX se protege por ACL del sistema de ficheros.
 // ============================================================================
 
 using System.Security.Cryptography;

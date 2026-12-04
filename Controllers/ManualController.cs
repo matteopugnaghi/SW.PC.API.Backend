@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using SW.PC.API.Backend.Services;
@@ -32,6 +33,7 @@ namespace SW.PC.API.Backend.Controllers
         /// El idioma por defecto (es) está en la raíz del manual; el resto en subcarpetas.
         /// </summary>
         [HttpGet("exists/{lang}")]
+        [AllowAnonymous]
         public IActionResult Exists(string lang)
         {
             var basePath = GetManualRoot();
@@ -46,6 +48,7 @@ namespace SW.PC.API.Backend.Controllers
         /// El idioma por defecto (es) se sirve desde la raíz; el resto desde {lang}/.
         /// </summary>
         [HttpGet("{lang}/{**path}")]
+        [AllowAnonymous]
         public IActionResult GetFile(string lang, string? path)
         {
             // Sanitizar path: prohibir traversal

@@ -6,6 +6,7 @@
 // Similar a WashRecipeController pero simplificado (sin estaciones)
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -53,7 +54,7 @@ namespace SW.PC.API.Backend.Controllers
         /// GET /api/train-recipe/config
         /// </summary>
         [HttpGet("config")]
-        [AllowAnonymous]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<TrainRecipeConfigResponse>> GetConfiguration()
         {
             try
@@ -135,6 +136,7 @@ namespace SW.PC.API.Backend.Controllers
         /// GET /api/train-recipe/active-name
         /// </summary>
         [HttpGet("active-name")]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<TrainRecipePlcOperationResult>> ReadActiveName()
         {
             try
@@ -208,6 +210,7 @@ namespace SW.PC.API.Backend.Controllers
         /// GET /api/train-recipe/read-from-plc
         /// </summary>
         [HttpGet("read-from-plc")]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<TrainRecipePlcOperationResult>> ReadFromPlc()
         {
             try
@@ -495,6 +498,7 @@ namespace SW.PC.API.Backend.Controllers
         /// POST /api/train-recipe/write-to-plc
         /// </summary>
         [HttpPost("write-to-plc")]
+        [RequireModulePermission("TrainTypes_Editor", "view")]
         public async Task<ActionResult<TrainRecipePlcOperationResult>> WriteToPlc([FromBody] WriteTrainRecipeToPlcRequest request)
         {
             try
@@ -815,6 +819,7 @@ namespace SW.PC.API.Backend.Controllers
         /// POST /api/train-recipe/reload-config
         /// </summary>
         [HttpPost("reload-config")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult ReloadConfiguration()
         {
             try
@@ -893,7 +898,7 @@ namespace SW.PC.API.Backend.Controllers
         /// POST /api/train-recipe/interpolation/read
         /// </summary>
         [HttpPost("interpolation/read")]
-        [AllowAnonymous]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<GantryInterpolationReadResponse>> ReadInterpolationTable([FromBody] GantryInterpolationReadRequest request)
         {
             try
@@ -1036,7 +1041,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Los puntos compartidos solo se escriben UNA vez
         /// </summary>
         [HttpPost("interpolation/write")]
-        [AllowAnonymous]
+        [RequireModulePermission("TrainTypes_Editor", "view")]
         public async Task<ActionResult<GantryInterpolationWriteResponse>> WriteInterpolationTable([FromBody] GantryInterpolationWriteRequest request)
         {
             try
@@ -1541,7 +1546,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Retorna: { TAB1_FW_UP: 5, TAB1_FW_DOWN: 3, ... }
         /// </summary>
         [HttpGet("interpolation/line-counts")]
-        [AllowAnonymous]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<Dictionary<string, int>>> GetInterpolationLineCounts()
         {
             try
@@ -1593,7 +1598,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Body: { tableId: "TAB1_FW_UP", lineCount: 5 }
         /// </summary>
         [HttpPost("interpolation/line-count")]
-        [AllowAnonymous]
+        [RequireModulePermission("TrainTypes_Editor", "view")]
         public async Task<ActionResult> SetInterpolationLineCount([FromBody] SetLineCountRequest request)
         {
             try

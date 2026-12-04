@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using System.Diagnostics;
 using System.Security.Claims;
+using SW.PC.API.Backend.Authorization;
 using SW.PC.API.Backend.Services;
 using SW.PC.API.Backend.Models;
 using SW.PC.API.Backend.Models.Excel;
@@ -28,6 +29,7 @@ namespace SW.PC.API.Backend.Controllers
         private readonly PlcPollingService _plcPollingService;
         private readonly ITwinCATService _twinCATService;
         private readonly IAuditLogService _auditLogService;
+        private readonly ISystemCommandRunner _commands;
 
         // Cache de configuración del sistema (por proyecto)
         private static readonly Dictionary<string, (SystemConfiguration Config, DateTime Timestamp)> _configCache = new();
@@ -41,7 +43,8 @@ namespace SW.PC.API.Backend.Controllers
             IRequestProjectContext projectContext,
             PlcPollingService plcPollingService,
             ITwinCATService twinCATService,
-            IAuditLogService auditLogService)
+            IAuditLogService auditLogService,
+            ISystemCommandRunner commands)
         {
             _logger = logger;
             _configuration = configuration;
@@ -51,6 +54,7 @@ namespace SW.PC.API.Backend.Controllers
             _plcPollingService = plcPollingService;
             _twinCATService = twinCATService;
             _auditLogService = auditLogService;
+            _commands = commands;
         }
 
         /// <summary>
@@ -77,59 +81,49 @@ namespace SW.PC.API.Backend.Controllers
         }
 
         /// <summary>
-        /// Verifica si el rol está autorizado para acciones del sistema
-        /// También acepta sesiones de soporte válidas (X-Support-Session header)
+        /// Quién llama a una herramienta del sistema. Sale siempre de la sesión
+        /// (token JWT o sesión de soporte), nunca de lo que envía el cliente en la petición.
         /// </summary>
-        private async Task<bool> IsAuthorizedRoleAsync(string role)
+        private sealed record ToolCaller(string UserName, IReadOnlyList<string> Roles, string? SupportSessionId)
         {
-            // 1. Primero verificar si hay una sesión de soporte activa
-            var supportSessionId = Request.Headers["X-Support-Session"].FirstOrDefault();
-            if (!string.IsNullOrEmpty(supportSessionId))
+            public string RoleLabel => Roles.Count > 0
+                ? string.Join(",", Roles)
+                : (SupportSessionId != null ? "SupportSession" : "Unknown");
+        }
+
+        private ToolCaller GetCaller()
+        {
+            var supportSessionId = User.FindFirst(SupportSessionDefaults.SessionClaim)?.Value;
+            var userName = User.FindFirst(ClaimTypes.Name)?.Value
+                ?? (supportSessionId != null ? $"support-session:{supportSessionId}" : "Unknown");
+            var roles = User.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
+            return new ToolCaller(userName, roles, supportSessionId);
+        }
+
+        /// <summary>
+        /// Verifica si quien llama puede usar las herramientas del sistema: uno de sus roles
+        /// está en AllowedSystemToolsRoles (Excel) o, solo en las herramientas que lo admiten,
+        /// trae una sesión de soporte válida.
+        /// </summary>
+        private async Task<bool> IsAuthorizedForSystemToolsAsync(ToolCaller caller, bool supportSessionAllowed = false)
+        {
+            if (supportSessionAllowed && caller.SupportSessionId != null)
             {
-                // Verificar sesión llamando al endpoint interno
-                var isValidSession = await VerifySupportSessionAsync(supportSessionId);
-                if (isValidSession)
-                {
-                    _logger.LogInformation("✅ Acceso autorizado via sesión de soporte: {SessionId}", supportSessionId);
-                    return true;
-                }
+                _logger.LogInformation("✅ Acceso autorizado via sesión de soporte: {SessionId}", caller.SupportSessionId);
+                return true;
             }
-            
-            // 2. Si no hay sesión de soporte, verificar rol normal
+
             var config = await GetSystemConfigAsync();
             var allowedRoles = config.AllowedSystemToolsRoles
                 .Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(r => r.Trim())
                 .ToArray();
-            
-            return allowedRoles.Contains(role, StringComparer.OrdinalIgnoreCase);
+
+            return caller.Roles.Any(role => allowedRoles.Contains(role, StringComparer.OrdinalIgnoreCase));
         }
 
-        /// <summary>
-        /// Verifica si una sesión de soporte es válida consultando SupportController
-        /// </summary>
-        private async Task<bool> VerifySupportSessionAsync(string sessionId)
-        {
-            try
-            {
-                // Usar HttpClient para verificar la sesión
-                using var client = new HttpClient();
-                var baseUrl = $"{Request.Scheme}://{Request.Host}";
-                var response = await client.GetAsync($"{baseUrl}/api/support/session/{sessionId}");
-                
-                if (response.IsSuccessStatusCode)
-                {
-                    var content = await response.Content.ReadAsStringAsync();
-                    // Si la respuesta contiene "valid": true, la sesión es válida
-                    return content.Contains("\"valid\":true") || content.Contains("\"valid\": true");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error verificando sesión de soporte: {SessionId}", sessionId);
-            }
-            return false;
-        }
+        private ObjectResult ForbiddenTool() => StatusCode(StatusCodes.Status403Forbidden,
+            new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
 
         /// <summary>
         /// Registra la acción en el log de auditoría
@@ -170,8 +164,10 @@ namespace SW.PC.API.Backend.Controllers
         // POST: api/system/logout-windows
         // ========================================
         [HttpPost("logout-windows")]
+        [Authorize(AuthenticationSchemes = SupportSessionDefaults.UserOrSupportSchemes)]
         public async Task<IActionResult> LogoutWindows([FromBody] SystemActionRequest request)
         {
+            var caller = GetCaller();
             var config = await GetSystemConfigAsync();
             
             if (!config.WindowsLogoutEnabled)
@@ -179,23 +175,23 @@ namespace SW.PC.API.Backend.Controllers
                 return BadRequest(new { success = false, message = "Función deshabilitada por configuración", messageKey = "systemTools.errors.featureDisabled" });
             }
             
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller, supportSessionAllowed: true))
             {
-                LogSystemAction("logout-windows", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
+                LogSystemAction("logout-windows", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             try
             {
-                LogSystemAction("logout-windows", request.Username, request.Role, true, "Initiating Windows logout");
+                LogSystemAction("logout-windows", caller.UserName, caller.RoleLabel, true, "Initiating Windows logout");
                 
                 // 📋 Audit Log L1 - EU CRA: Logout Windows es crítico
                 await _auditLogService.LogAsync(
                     AuditCategory.System,
                     AuditAction.ServiceStart,
                     AuditResult.Success,
-                    $"Windows logout initiated by {SanitizeUsername(request.Username)} (role: {SanitizeRole(request.Role)})",
-                    userId: request.Username,
+                    $"Windows logout initiated by {SanitizeUsername(caller.UserName)} (role: {SanitizeRole(caller.RoleLabel)})",
+                    userId: caller.UserName,
                     projectId: _projectContext.ProjectId
                 );
                 
@@ -204,20 +200,14 @@ namespace SW.PC.API.Backend.Controllers
                 
                 // Desde servicio SYSTEM: buscar la sesión de consola y hacer logoff
                 // query session muestra: "console  usuario  ID  Estado  Tipo"
-                var queryProcess = new Process
+                var sessionOutput = await _commands.RunAsync(new ProcessStartInfo
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "query.exe",
-                        Arguments = "session",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true
-                    }
-                };
-                queryProcess.Start();
-                var sessionOutput = await queryProcess.StandardOutput.ReadToEndAsync();
-                await queryProcess.WaitForExitAsync();
+                    FileName = "query.exe",
+                    Arguments = "session",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true
+                });
 
                 // Buscar línea con "console" y extraer el ID de sesión
                 var consoleLine = sessionOutput
@@ -232,17 +222,13 @@ namespace SW.PC.API.Backend.Controllers
                     {
                         var sessionId = match.Groups[1].Value;
                         _logger.LogWarning("🚪 Cerrando sesión de consola (Session ID: {Id})", sessionId);
-                        var logoffProcess = new Process
+                        _commands.Start(new ProcessStartInfo
                         {
-                            StartInfo = new ProcessStartInfo
-                            {
-                                FileName = "logoff.exe",
-                                Arguments = sessionId,
-                                UseShellExecute = false,
-                                CreateNoWindow = true
-                            }
-                        };
-                        logoffProcess.Start();
+                            FileName = "logoff.exe",
+                            Arguments = sessionId,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
                     }
                     else
                     {
@@ -258,7 +244,7 @@ namespace SW.PC.API.Backend.Controllers
             }
             catch (Exception ex)
             {
-                LogSystemAction("logout-windows", request.Username, request.Role, false, ex.Message);
+                LogSystemAction("logout-windows", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error al cerrar sesión de Windows");
                 return StatusCode(500, new { success = false, message = "Error al cerrar sesión: " + ex.Message, messageKey = "systemTools.errors.logoutFailed" });
             }
@@ -268,8 +254,10 @@ namespace SW.PC.API.Backend.Controllers
         // POST: api/system/launch-teamviewer
         // ========================================
         [HttpPost("launch-teamviewer")]
+        [Authorize(AuthenticationSchemes = SupportSessionDefaults.UserOrSupportSchemes)]
         public async Task<IActionResult> LaunchTeamViewer([FromBody] SystemActionRequest request)
         {
+            var caller = GetCaller();
             var config = await GetSystemConfigAsync();
             
             if (!config.TeamViewerEnabled)
@@ -277,10 +265,10 @@ namespace SW.PC.API.Backend.Controllers
                 return BadRequest(new { success = false, message = "TeamViewer deshabilitado por configuración" });
             }
             
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller, supportSessionAllowed: true))
             {
-                LogSystemAction("launch-teamviewer", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción" });
+                LogSystemAction("launch-teamviewer", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             try
@@ -311,37 +299,33 @@ namespace SW.PC.API.Backend.Controllers
 
                 if (foundPath == null)
                 {
-                    LogSystemAction("launch-teamviewer", request.Username, request.Role, false, "TeamViewer not found");
+                    LogSystemAction("launch-teamviewer", caller.UserName, caller.RoleLabel, false, "TeamViewer not found");
                     return NotFound(new { success = false, message = "TeamViewer no encontrado en el sistema" });
                 }
 
-                LogSystemAction("launch-teamviewer", request.Username, request.Role, true, $"Launching from: {foundPath}");
+                LogSystemAction("launch-teamviewer", caller.UserName, caller.RoleLabel, true, $"Launching from: {foundPath}");
 
                 // 📋 Audit Log L1 - EU CRA: Acceso remoto es crítico
                 await _auditLogService.LogAsync(
                     AuditCategory.System,
                     AuditAction.ServiceStart,
                     AuditResult.Success,
-                    $"TeamViewer launched by {SanitizeUsername(request.Username)} (role: {SanitizeRole(request.Role)}) from: {foundPath}",
-                    userId: request.Username,
+                    $"TeamViewer launched by {SanitizeUsername(caller.UserName)} (role: {SanitizeRole(caller.RoleLabel)}) from: {foundPath}",
+                    userId: caller.UserName,
                     projectId: _projectContext.ProjectId
                 );
 
-                var process = new Process
+                _commands.Start(new ProcessStartInfo
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = foundPath,
-                        UseShellExecute = true
-                    }
-                };
-                process.Start();
+                    FileName = foundPath,
+                    UseShellExecute = true
+                });
 
                 return Ok(new { success = true, message = "TeamViewer iniciado correctamente" });
             }
             catch (Exception ex)
             {
-                LogSystemAction("launch-teamviewer", request.Username, request.Role, false, ex.Message);
+                LogSystemAction("launch-teamviewer", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error al iniciar TeamViewer");
                 return StatusCode(500, new { success = false, message = "Error al iniciar TeamViewer: " + ex.Message });
             }
@@ -384,6 +368,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("teamviewer-service")]
         public async Task<IActionResult> ToggleTeamViewerService([FromBody] TeamViewerServiceRequest request)
         {
+            var caller = GetCaller();
             var config = await GetSystemConfigAsync();
             
             if (!config.TeamViewerEnabled)
@@ -391,10 +376,10 @@ namespace SW.PC.API.Backend.Controllers
                 return BadRequest(new { success = false, message = "TeamViewer deshabilitado por configuración", messageKey = "systemTools.errors.teamviewerDisabled" });
             }
             
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller))
             {
-                LogSystemAction("teamviewer-service", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
+                LogSystemAction("teamviewer-service", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             var action = request.Action?.ToLowerInvariant();
@@ -412,21 +397,15 @@ namespace SW.PC.API.Backend.Controllers
                     return NotFound(new { success = false, message = "Servicio TeamViewer no encontrado en el sistema", messageKey = "systemTools.errors.teamviewerNotFound" });
                 }
 
-                var process = new Process
+                await _commands.RunAsync(new ProcessStartInfo
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "sc.exe",
-                        Arguments = $"{action} \"{serviceName}\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    }
-                };
-                process.Start();
-                var output = await process.StandardOutput.ReadToEndAsync();
-                await process.WaitForExitAsync();
+                    FileName = "sc.exe",
+                    Arguments = $"{action} \"{serviceName}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
 
                 var running = action == "start" ? true : false;
                 // Verificar estado real tras un breve delay
@@ -434,15 +413,15 @@ namespace SW.PC.API.Backend.Controllers
                 running = IsServiceRunning(serviceName);
 
                 var actionLabel = action == "start" ? "iniciado" : "detenido";
-                LogSystemAction($"teamviewer-service-{action}", request.Username, request.Role, true, $"Service {serviceName} {actionLabel}");
+                LogSystemAction($"teamviewer-service-{action}", caller.UserName, caller.RoleLabel, true, $"Service {serviceName} {actionLabel}");
 
                 // 📋 Audit Log L1 - EU CRA: Control de acceso remoto
                 await _auditLogService.LogAsync(
                     AuditCategory.System,
                     action == "start" ? AuditAction.ServiceStart : AuditAction.ServiceStop,
                     AuditResult.Success,
-                    $"TeamViewer service {actionLabel} by {SanitizeUsername(request.Username)} (role: {SanitizeRole(request.Role)}). Service: {serviceName}",
-                    userId: request.Username,
+                    $"TeamViewer service {actionLabel} by {SanitizeUsername(caller.UserName)} (role: {SanitizeRole(caller.RoleLabel)}). Service: {serviceName}",
+                    userId: caller.UserName,
                     projectId: _projectContext.ProjectId
                 );
 
@@ -455,7 +434,7 @@ namespace SW.PC.API.Backend.Controllers
             }
             catch (Exception ex)
             {
-                LogSystemAction($"teamviewer-service-{action}", request.Username, request.Role, false, ex.Message);
+                LogSystemAction($"teamviewer-service-{action}", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error controlando servicio TeamViewer");
                 return StatusCode(500, new { success = false, message = "Error: " + ex.Message, messageKey = "systemTools.errors.genericError" });
             }
@@ -533,10 +512,18 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("usb-toggle")]
         public async Task<IActionResult> ToggleUsb([FromBody] SystemActionRequest request)
         {
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            var caller = GetCaller();
+            var config = await GetSystemConfigAsync();
+
+            if (!config.UsbToggleEnabled)
             {
-                LogSystemAction("usb-toggle", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
+                return BadRequest(new { success = false, message = "Función deshabilitada por configuración", messageKey = "systemTools.errors.featureDisabled" });
+            }
+
+            if (!await IsAuthorizedForSystemToolsAsync(caller))
+            {
+                LogSystemAction("usb-toggle", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             try
@@ -548,18 +535,13 @@ namespace SW.PC.API.Backend.Controllers
                     return NotFound(new { success = false, message = $"Script no encontrado: {scriptPath}", messageKey = "systemTools.errors.scriptNotFound" });
                 }
 
-                var process = new Process
+                await _commands.RunAsync(new ProcessStartInfo
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    }
-                };
-                process.Start();
-                await process.WaitForExitAsync();
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
 
                 // Leer estado actualizado
                 bool blocked = false;
@@ -574,14 +556,14 @@ namespace SW.PC.API.Backend.Controllers
                 }
 
                 var stateLabel = blocked ? "bloqueado" : "habilitado";
-                LogSystemAction("usb-toggle", request.Username, request.Role, true, $"USB {stateLabel}");
+                LogSystemAction("usb-toggle", caller.UserName, caller.RoleLabel, true, $"USB {stateLabel}");
 
                 await _auditLogService.LogAsync(
                     AuditCategory.System,
                     blocked ? AuditAction.ServiceStop : AuditAction.ServiceStart,
                     AuditResult.Success,
-                    $"USB storage {stateLabel} by {SanitizeUsername(request.Username)} (role: {SanitizeRole(request.Role)})",
-                    userId: request.Username,
+                    $"USB storage {stateLabel} by {SanitizeUsername(caller.UserName)} (role: {SanitizeRole(caller.RoleLabel)})",
+                    userId: caller.UserName,
                     projectId: _projectContext.ProjectId
                 );
 
@@ -594,7 +576,7 @@ namespace SW.PC.API.Backend.Controllers
             }
             catch (Exception ex)
             {
-                LogSystemAction("usb-toggle", request.Username, request.Role, false, ex.Message);
+                LogSystemAction("usb-toggle", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error toggling USB");
                 return StatusCode(500, new { success = false, message = "Error: " + ex.Message, messageKey = "systemTools.errors.genericError" });
             }
@@ -604,9 +586,11 @@ namespace SW.PC.API.Backend.Controllers
         // POST: api/system/restart-app
         // ========================================
         [HttpPost("restart-app")]
+        [Authorize(AuthenticationSchemes = SupportSessionDefaults.UserOrSupportSchemes)]
         public async Task<IActionResult> RestartApp([FromBody] SystemActionRequest request)
         {
-            _logger.LogWarning("🔄 restart-app llamado por {User} con rol {Role}", request?.Username ?? "null", request?.Role ?? "null");
+            var caller = GetCaller();
+            _logger.LogWarning("🔄 restart-app llamado por {User} con rol {Role}", caller.UserName, caller.RoleLabel);
             
             var config = await GetSystemConfigAsync();
             
@@ -617,17 +601,17 @@ namespace SW.PC.API.Backend.Controllers
                 return BadRequest(new { success = false, message = "Reinicio de app deshabilitado por configuración", messageKey = "systemTools.errors.restartDisabled" });
             }
             
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller, supportSessionAllowed: true))
             {
-                LogSystemAction("restart-app", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
+                LogSystemAction("restart-app", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             try
             {
                 _logger.LogWarning("🔄 restart-app: Iniciando proceso de reinicio...");
                 
-                LogSystemAction("restart-app", request.Username, request.Role, true, "Restarting application");
+                LogSystemAction("restart-app", caller.UserName, caller.RoleLabel, true, "Restarting application");
 
                 // 📋 Audit Log L1 - EU CRA: Restart es crítico
                 _logger.LogWarning("🔄 restart-app: Guardando audit log...");
@@ -635,8 +619,8 @@ namespace SW.PC.API.Backend.Controllers
                     AuditCategory.System,
                     AuditAction.ServiceStart,
                     AuditResult.Success,
-                    $"Application restart (backend + frontend) initiated by {SanitizeUsername(request.Username)} (role: {SanitizeRole(request.Role)})",
-                    userId: request.Username,
+                    $"Application restart (backend + frontend) initiated by {SanitizeUsername(caller.UserName)} (role: {SanitizeRole(caller.RoleLabel)})",
+                    userId: caller.UserName,
                     projectId: _projectContext.ProjectId
                 );
                 
@@ -655,18 +639,13 @@ namespace SW.PC.API.Backend.Controllers
                 {
                     try
                     {
-                        var killProcess = new Process
+                        await _commands.RunAsync(new ProcessStartInfo
                         {
-                            StartInfo = new ProcessStartInfo
-                            {
-                                FileName = "taskkill",
-                                Arguments = $"/IM {browserName}.exe /F",
-                                UseShellExecute = false,
-                                CreateNoWindow = true
-                            }
-                        };
-                        killProcess.Start();
-                        killProcess.WaitForExit(3000);
+                            FileName = "taskkill",
+                            Arguments = $"/IM {browserName}.exe /F",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        }, TimeSpan.FromSeconds(3));
                     }
                     catch (Exception killEx)
                     {
@@ -680,19 +659,15 @@ namespace SW.PC.API.Backend.Controllers
                 var envType = isDevelopment ? "DESARROLLO" : "PRODUCCIÓN";
                 _logger.LogWarning("🔄 {Env}: Reiniciando backend en 2 segundos...", envType);
                 
-                // Dar tiempo a que el navegador arranque y la respuesta se envíe
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(2000);
-                    _logger.LogWarning("🔄 Backend terminando para reinicio...");
-                    Environment.Exit(0); // En producción el servicio Windows lo reinicia automáticamente
-                });
+                // Dar tiempo a que el navegador arranque y la respuesta se envíe.
+                // En producción el servicio Windows reinicia el backend automáticamente.
+                _commands.ExitApplicationAfter(TimeSpan.FromSeconds(2));
                 
                 return Ok(new { success = true, message = "Aplicación reiniciando (backend + frontend)...", messageKey = "systemTools.messages.appRestarting" });
             }
             catch (Exception ex)
             {
-                LogSystemAction("restart-app", request.Username, request.Role, false, ex.Message);
+                LogSystemAction("restart-app", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error al reiniciar aplicación");
                 return StatusCode(500, new { success = false, message = "Error al reiniciar: " + ex.Message, messageKey = "systemTools.errors.restartFailed" });
             }
@@ -704,6 +679,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("network-diagnostic")]
         public async Task<IActionResult> NetworkDiagnostic([FromBody] SystemActionRequest request)
         {
+            var caller = GetCaller();
             var config = await GetSystemConfigAsync();
             
             if (!config.NetworkDiagnosticEnabled)
@@ -711,15 +687,15 @@ namespace SW.PC.API.Backend.Controllers
                 return BadRequest(new { success = false, message = "Diagnóstico de red deshabilitado por configuración", messageKey = "systemTools.errors.networkDiagDisabled" });
             }
             
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller))
             {
-                LogSystemAction("network-diagnostic", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
+                LogSystemAction("network-diagnostic", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             try
             {
-                LogSystemAction("network-diagnostic", request.Username, request.Role, true, "Running network diagnostic");
+                LogSystemAction("network-diagnostic", caller.UserName, caller.RoleLabel, true, "Running network diagnostic");
 
                 var diagnostics = new List<NetworkTestResult>();
 
@@ -772,7 +748,7 @@ namespace SW.PC.API.Backend.Controllers
             }
             catch (Exception ex)
             {
-                LogSystemAction("network-diagnostic", request.Username, request.Role, false, ex.Message);
+                LogSystemAction("network-diagnostic", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error en diagnóstico de red");
                 return StatusCode(500, new { success = false, message = "Error en diagnóstico: " + ex.Message, messageKey = "systemTools.errors.diagnostic" });
             }
@@ -815,11 +791,13 @@ namespace SW.PC.API.Backend.Controllers
         // GET: api/system/allowed-tools
         // ========================================
         /// <summary>
-        /// Devuelve lista de herramientas permitidas según el rol y la configuración Excel
+        /// Devuelve lista de herramientas permitidas según el rol de la sesión y la configuración Excel.
+        /// El parámetro <paramref name="role"/> se conserva por compatibilidad y se ignora.
         /// </summary>
         [HttpGet("allowed-tools")]
-        public async Task<IActionResult> GetAllowedTools([FromQuery] string role)
+        public async Task<IActionResult> GetAllowedTools([FromQuery] string? role = null)
         {
+            var caller = GetCaller();
             var config = await GetSystemConfigAsync();
             
             if (!config.KioskModeEnabled)
@@ -827,7 +805,7 @@ namespace SW.PC.API.Backend.Controllers
                 return Ok(new { tools = new List<object>(), kioskModeEnabled = false });
             }
             
-            if (!await IsAuthorizedRoleAsync(role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller))
             {
                 return Ok(new { tools = new List<object>(), kioskModeEnabled = true });
             }
@@ -931,12 +909,13 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("launch-custom-tool")]
         public async Task<IActionResult> LaunchCustomTool([FromBody] CustomToolRequest request)
         {
+            var caller = GetCaller();
             var config = await GetSystemConfigAsync();
             
-            if (!await IsAuthorizedRoleAsync(request.Role))
+            if (!await IsAuthorizedForSystemToolsAsync(caller))
             {
-                LogSystemAction($"launch-custom-tool-{request.ToolId}", request.Username, request.Role, false, "Unauthorized role");
-                return Unauthorized(new { success = false, message = "No autorizado para esta acción", messageKey = "systemTools.errors.unauthorized" });
+                LogSystemAction($"launch-custom-tool-{request.ToolId}", caller.UserName, caller.RoleLabel, false, "Unauthorized role");
+                return ForbiddenTool();
             }
 
             try
@@ -977,38 +956,34 @@ namespace SW.PC.API.Backend.Controllers
 
                 if (!System.IO.File.Exists(toolPath))
                 {
-                    LogSystemAction($"launch-{request.ToolId}", request.Username, request.Role, false, $"File not found: {toolPath}");
+                    LogSystemAction($"launch-{request.ToolId}", caller.UserName, caller.RoleLabel, false, $"File not found: {toolPath}");
                     return NotFound(new { success = false, message = $"No se encontró: {toolPath}", messageKey = "systemTools.errors.toolNotFound" });
                 }
 
-                LogSystemAction($"launch-{request.ToolId}", request.Username, request.Role, true, $"Launching: {toolPath}");
+                LogSystemAction($"launch-{request.ToolId}", caller.UserName, caller.RoleLabel, true, $"Launching: {toolPath}");
 
                 // 📋 Audit Log L1 - EU CRA: Ejecución de herramientas externas
                 await _auditLogService.LogAsync(
                     AuditCategory.System,
                     AuditAction.ServiceStart,
                     AuditResult.Success,
-                    $"Custom tool '{toolName}' ({request.ToolId}) launched by {SanitizeUsername(request.Username)} (role: {SanitizeRole(request.Role)}). Path: {toolPath}",
-                    userId: request.Username,
+                    $"Custom tool '{toolName}' ({request.ToolId}) launched by {SanitizeUsername(caller.UserName)} (role: {SanitizeRole(caller.RoleLabel)}). Path: {toolPath}",
+                    userId: caller.UserName,
                     projectId: _projectContext.ProjectId
                 );
 
-                var process = new Process
+                _commands.Start(new ProcessStartInfo
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = toolPath,
-                        Arguments = toolArgs,
-                        UseShellExecute = true
-                    }
-                };
-                process.Start();
+                    FileName = toolPath,
+                    Arguments = toolArgs,
+                    UseShellExecute = true
+                });
 
                 return Ok(new { success = true, message = $"{toolName} iniciado correctamente", messageKey = "systemTools.messages.toolStarted", tool = toolName });
             }
             catch (Exception ex)
             {
-                LogSystemAction($"launch-{request.ToolId}", request.Username, request.Role, false, ex.Message);
+                LogSystemAction($"launch-{request.ToolId}", caller.UserName, caller.RoleLabel, false, ex.Message);
                 _logger.LogError(ex, "Error al iniciar herramienta personalizada");
                 return StatusCode(500, new { success = false, message = "Error al iniciar: " + ex.Message, messageKey = "systemTools.errors.startFailed" });
             }
@@ -1080,6 +1055,7 @@ namespace SW.PC.API.Backend.Controllers
         /// NOTA: El Excel ya NO se recarga automáticamente cada X segundos.
         /// </summary>
         [HttpPost("reload-plc-config")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> ReloadPlcConfiguration()
         {
             try
@@ -1118,80 +1094,8 @@ namespace SW.PC.API.Backend.Controllers
             }
         }
 
-        // ========================================
-        // POST: api/system/notify-screen
-        // ========================================
-        /// <summary>
-        /// Notifica al PLC la pantalla/vista actual del HMI.
-        /// Útil para notificar "login" antes de que SignalR esté conectado.
-        /// No requiere autenticación para permitir notificar desde la pantalla de login.
-        /// Acepta string vacío para indicar HMI offline.
-        /// </summary>
-        [HttpPost("notify-screen")]
-        [AllowAnonymous]
-        [Consumes("application/json", "text/plain", "application/x-www-form-urlencoded")]
-        public async Task<IActionResult> NotifyScreen()
-        {
-            try
-            {
-                // Leer el body raw para soportar sendBeacon y fetch
-                string screenName = "";
-                
-                using (var reader = new StreamReader(Request.Body))
-                {
-                    var body = await reader.ReadToEndAsync();
-                    _logger.LogDebug("📺 NotifyScreen raw body: '{Body}'", body);
-                    
-                    if (!string.IsNullOrEmpty(body))
-                    {
-                        // Intentar parsear como JSON
-                        if (body.TrimStart().StartsWith("{"))
-                        {
-                            try
-                            {
-                                var json = System.Text.Json.JsonDocument.Parse(body);
-                                if (json.RootElement.TryGetProperty("screenName", out var prop))
-                                {
-                                    screenName = prop.GetString() ?? "";
-                                }
-                            }
-                            catch
-                            {
-                                // Si falla el JSON, usar el body directamente
-                                screenName = body.Trim();
-                            }
-                        }
-                        else
-                        {
-                            // No es JSON, usar como texto plano
-                            screenName = body.Trim();
-                        }
-                    }
-                }
-
-                // ⚠️ DEPRECADO: la pantalla activa ahora es POR USUARIO (array
-                // CurrentScreenPlcVariable[0..5], paralelo a UserLogged) y se gestiona vía
-                // SignalR (ScadaHub.SetActiveView / desconexión del cliente). Este endpoint se
-                // mantiene solo por compatibilidad con frontends antiguos y NO escribe al PLC.
-                _logger.LogInformation("📺 API NotifyScreen (deprecado, sin efecto): '{Screen}'", screenName);
-                
-                return Ok(new { 
-                    success = true, 
-                    message = "Deprecado: la pantalla activa se gestiona por usuario vía SignalR",
-                    timestamp = DateTime.Now
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "❌ Error notificando pantalla al PLC");
-                return StatusCode(500, new { 
-                    success = false, 
-                    message = $"Error: {ex.Message}",
-                    timestamp = DateTime.Now
-                });
-            }
-        }
-
+#if DEBUG
+        // Solo en la compilación de depuración: estos endpoints no existen en lo que se publica.
         // ========================================
         // PLC Diagnostic Endpoint
         // ========================================
@@ -1425,6 +1329,7 @@ namespace SW.PC.API.Backend.Controllers
             if (variableName.Contains(".dw_")) return typeof(uint);    // DWORD
             return typeof(double); // Default: LREAL para valores numéricos
         }
+#endif
     }
 
     // ========================================
@@ -1435,11 +1340,6 @@ namespace SW.PC.API.Backend.Controllers
     {
         public string Username { get; set; } = "";
         public string Role { get; set; } = "";
-    }
-
-    public class NotifyScreenRequest
-    {
-        public string ScreenName { get; set; } = "";
     }
 
     public class CustomToolRequest

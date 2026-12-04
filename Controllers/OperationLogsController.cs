@@ -8,6 +8,7 @@
 // EU CRA Compliance: Trazabilidad de operaciones (Nivel 2)
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -59,6 +60,7 @@ public class OperationLogsController : ControllerBase
     /// <param name="onlyUnacknowledged">Solo no reconocidos</param>
     /// <param name="lang">Idioma (SPA, ENG)</param>
     [HttpGet]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public async Task<ActionResult<OperationLogPagedResponse>> GetLogs(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
@@ -123,6 +125,7 @@ public class OperationLogsController : ControllerBase
     /// Obtener logs recientes
     /// </summary>
     [HttpGet("recent")]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public async Task<ActionResult<List<OperationLogDto>>> GetRecentLogs(
         [FromQuery] int count = 50,
         [FromQuery] string lang = "SPA")
@@ -145,6 +148,7 @@ public class OperationLogsController : ControllerBase
     /// Obtener resumen de logs para dashboard
     /// </summary>
     [HttpGet("summary")]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public async Task<ActionResult<OperationLogSummary>> GetSummary([FromQuery] string lang = "SPA")
     {
         try
@@ -163,6 +167,7 @@ public class OperationLogsController : ControllerBase
     /// Reconocer un log
     /// </summary>
     [HttpPost("{id}/acknowledge")]
+    [RequireModulePermission("InfoPanel_OperationLog", "view")]
     public async Task<ActionResult> AcknowledgeLog(int id)
     {
         try
@@ -186,6 +191,7 @@ public class OperationLogsController : ControllerBase
     /// Reconocer múltiples logs
     /// </summary>
     [HttpPost("acknowledge-batch")]
+    [RequireModulePermission("InfoPanel_OperationLog", "view")]
     public async Task<ActionResult> AcknowledgeLogs([FromBody] AcknowledgeBatchRequest request)
     {
         try
@@ -219,6 +225,7 @@ public class OperationLogsController : ControllerBase
     /// <param name="lang">Idioma para traducciones (SPA, ENG, FRA, ITA)</param>
     [HttpGet("export")]
     [Authorize]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public async Task<IActionResult> ExportLogs(
         [FromQuery] string format = "excel",
         [FromQuery] string categories = "all",
@@ -554,7 +561,7 @@ public class OperationLogsController : ControllerBase
     /// Eliminar todos los logs (solo Admin y SuperAdmin)
     /// </summary>
     [HttpDelete("clear-all")]
-    [Authorize(Roles = "Admin,SuperAdmin")]
+    [Authorize(Roles = "Administrator,SuperAdmin")]
     public async Task<ActionResult> ClearAllLogs()
     {
         try
@@ -582,7 +589,7 @@ public class OperationLogsController : ControllerBase
     /// Obtener información de ayuda
     /// </summary>
     [HttpGet("help")]
-    [AllowAnonymous]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public async Task<ActionResult<OperationLogHelp>> GetHelp([FromQuery] string lang = "es")
     {
         try
@@ -601,7 +608,7 @@ public class OperationLogsController : ControllerBase
     /// Obtener categorías disponibles
     /// </summary>
     [HttpGet("categories")]
-    [AllowAnonymous]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public ActionResult<List<object>> GetCategories()
     {
         var categories = Enum.GetValues<OperationCategory>()
@@ -619,7 +626,7 @@ public class OperationLogsController : ControllerBase
     /// Obtener severidades disponibles
     /// </summary>
     [HttpGet("severities")]
-    [AllowAnonymous]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public ActionResult<List<object>> GetSeverities()
     {
         var severities = Enum.GetValues<OperationSeverity>()
@@ -638,7 +645,7 @@ public class OperationLogsController : ControllerBase
     /// Obtener acciones disponibles
     /// </summary>
     [HttpGet("actions")]
-    [AllowAnonymous]
+    [RequireModulePermission(new[] { "InfoPanel_OperationLog", "AlarmsView", "ModbusView", "OpcUaView" }, "view")]
     public ActionResult<List<object>> GetActions([FromQuery] string? category = null)
     {
         IEnumerable<OperationAction> actions = Enum.GetValues<OperationAction>();
@@ -839,11 +846,12 @@ public class OperationLogsController : ControllerBase
         _ => Enum.GetValues<OperationAction>()
     };
 
+#if DEBUG
+    // Solo en la compilación de depuración: no existe en lo que se publica.
     /// <summary>
     /// [DEV ONLY] Crear datos de prueba
     /// </summary>
     [HttpPost("seed-test-data")]
-    [AllowAnonymous]
     public async Task<ActionResult> SeedTestData([FromQuery] int count = 20)
     {
         try
@@ -974,6 +982,7 @@ public class OperationLogsController : ControllerBase
             });
         }
     }
+#endif
 
     #endregion
 }

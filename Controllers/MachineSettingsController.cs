@@ -9,6 +9,7 @@
 // - POST /api/machine-settings/db: Escribir valores a base de datos (memoria)
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
@@ -58,6 +59,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Configuración con parámetros bool, int y longreal</returns>
         [HttpGet("config")]
         [ProducesResponseType(typeof(MachineSettingsConfiguration), 200)]
+        [RequireModulePermission("SettingsView", "view")]
         public async Task<ActionResult<MachineSettingsConfiguration>> GetSettingsConfiguration()
         {
             try
@@ -161,6 +163,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Valores actuales de todos los parámetros</returns>
         [HttpGet("plc")]
         [ProducesResponseType(typeof(MachineSettingsValuesResponse), 200)]
+        [RequireModulePermission("SettingsView", "view")]
         public async Task<ActionResult<MachineSettingsValuesResponse>> ReadFromPlc()
         {
             try
@@ -276,6 +279,7 @@ namespace SW.PC.API.Backend.Controllers
         [Authorize]
         [ProducesResponseType(200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("SettingsView", "view")]
         public async Task<ActionResult> WriteToPlc([FromBody] MachineSettingsWriteRequest request)
         {
             try
@@ -430,6 +434,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Valores almacenados</returns>
         [HttpGet("db")]
         [ProducesResponseType(typeof(MachineSettingsValuesResponse), 200)]
+        [RequireModulePermission("SettingsView", "view")]
         public async Task<ActionResult<MachineSettingsValuesResponse>> ReadFromDatabase()
         {
             try
@@ -514,6 +519,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("db")]
         [Authorize]
         [ProducesResponseType(200)]
+        [RequireModulePermission("SettingsView", "view")]
         public async Task<ActionResult> WriteToDatabase([FromBody] MachineSettingsWriteRequest request)
         {
             try

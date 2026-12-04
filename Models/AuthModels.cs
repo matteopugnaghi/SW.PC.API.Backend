@@ -554,6 +554,13 @@ public class PasswordValidationResult
 {
     public bool IsValid { get; set; }
     public List<string> Errors { get; set; } = new();
+
+    /// <summary>
+    /// Motivo de cada error, independiente del idioma (la pantalla lo traduce):
+    /// empty, min_length, require_uppercase, require_lowercase, require_number,
+    /// require_special, common_pattern.
+    /// </summary>
+    public List<string> ErrorCodes { get; set; } = new();
 }
 
 #endregion
@@ -606,6 +613,9 @@ public class AuthConfiguration
     
     // Banner de login
     public bool ShowLoginBanner { get; set; } = true;
+
+    // Lista de usuarios en la pantalla de login (Auth_ShowLoginUserList)
+    public bool ShowLoginUserList { get; set; } = true;
     
     // JWT
     public string JwtSecretKey { get; set; } = string.Empty; // Se genera si está vacío

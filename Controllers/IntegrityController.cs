@@ -1,3 +1,4 @@
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Services;
@@ -32,6 +33,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Obtener estado actual de integridad del software
         /// </summary>
         [HttpGet("status")]
+        [RequireModulePermission(new[] { "InfoPanel_IntegrityExpanded", "InfoPanel_IntegrityCompact" }, "view")]
         public IActionResult GetIntegrityStatus()
         {
             var info = _integrityService.GetSoftwareVersionInfo();
@@ -42,6 +44,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Verificar conectividad a internet y estado de sincronización con repositorios remotos
         /// </summary>
         [HttpGet("network-status")]
+        [RequireModulePermission(new[] { "InfoPanel_IntegrityExpanded", "InfoPanel_IntegrityCompact" }, "view")]
         public async Task<IActionResult> GetNetworkSyncStatus()
         {
             _logger.LogInformation("🌐 Checking network and sync status...");
@@ -53,6 +56,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Diagnóstico: ver las rutas de repositorios detectadas
         /// </summary>
         [HttpGet("repo-paths")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public IActionResult GetRepoPaths()
         {
             var paths = _integrityService.GetRepositoryPaths();
@@ -107,6 +111,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Generar certificado de integridad firmado (para uso offline y auditorías)
         /// </summary>
         [HttpPost("certificate/generate")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> GenerateCertificate([FromBody] GenerateCertificateRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.MachineId))
@@ -140,6 +145,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Descargar certificado como archivo JSON
         /// </summary>
         [HttpPost("certificate/download")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> DownloadCertificate([FromBody] GenerateCertificateRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.MachineId))
@@ -175,6 +181,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Verificar firma de un certificado existente
         /// </summary>
         [HttpPost("certificate/verify")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> VerifyCertificate([FromBody] IntegrityCertificate certificate)
         {
             if (certificate == null || string.IsNullOrWhiteSpace(certificate.CertificateId))
@@ -207,6 +214,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Registrar verificación manual por administrador
         /// </summary>
         [HttpPost("admin-verify")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> RegisterAdminVerification([FromBody] AdminVerificationRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.AdminUser))
@@ -239,6 +247,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Útil para debuggear problemas de N/A en Software Integrity
         /// </summary>
         [HttpGet("diagnostic")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public IActionResult GetDiagnostic()
         {
             var info = _integrityService.GetSoftwareVersionInfo();

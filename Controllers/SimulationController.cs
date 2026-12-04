@@ -29,7 +29,7 @@ namespace SW.PC.API.Backend.Controllers
 
     /// <summary>
     /// Simulador de elementos 3D para demos. Solo operativo con UseSimulatedPlc=TRUE
-    /// (Excel System Config). Con PLC real todos los toggles devuelven 409.
+    /// con PLC real ninguna de sus acciones hace nada (devuelven 409).
     /// </summary>
     [ApiController]
     [Route("api/simulation")]
@@ -64,10 +64,7 @@ namespace SW.PC.API.Backend.Controllers
             {
                 return BadRequest(new { message = "Key y Kind (state|translation) son obligatorios" });
             }
-            if (!_sim.IsSimulated)
-            {
-                return Conflict(new { message = "TwinCAT no está en modo simulado (UseSimulatedPlc=FALSE)" });
-            }
+            if (!_sim.IsSimulated) return NotSimulated();
             var ok = await _sim.SetEnabledAsync(request.Key, request.Kind, request.Enabled);
             return ok
                 ? Ok(new { success = true, activeCount = _sim.ActiveCount })
@@ -77,6 +74,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("settings")]
         public IActionResult UpdateSettings([FromBody] SimulationSettingsRequest request)
         {
+            if (!_sim.IsSimulated) return NotSimulated();
             _sim.UpdateSettings(request.StateIntervalMs, request.TranslationPeriodMs);
             return Ok(new { success = true, settings = _sim.GetSettings() });
         }
@@ -88,6 +86,7 @@ namespace SW.PC.API.Backend.Controllers
             {
                 return BadRequest(new { message = "Key es obligatorio" });
             }
+            if (!_sim.IsSimulated) return NotSimulated();
             await _sim.UpdateElementConfigAsync(request.Key, request.Min, request.Max, request.PeriodMs, request.StateIntervalMs);
             return Ok(new { success = true });
         }
@@ -95,8 +94,14 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("disable-all")]
         public async Task<IActionResult> DisableAll()
         {
+            if (!_sim.IsSimulated) return NotSimulated();
             await _sim.DisableAllAsync();
             return Ok(new { success = true });
         }
+
+        // El simulador es de cualquier rol con sesión, pero solo existe con el PLC simulado:
+        // con un PLC real ninguna de sus acciones hace nada.
+        private IActionResult NotSimulated()
+            => Conflict(new { message = "TwinCAT no está en modo simulado (UseSimulatedPlc=FALSE)" });
     }
 }

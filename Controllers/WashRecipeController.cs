@@ -5,6 +5,7 @@
 // Trabaja con Excel (configuración) y PLC (valores en tiempo real)
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -52,6 +53,7 @@ namespace SW.PC.API.Backend.Controllers
         /// GET /api/wash-recipe/config
         /// </summary>
         [HttpGet("config")]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<WashRecipeConfigResponse>> GetConfiguration()
         {
             try
@@ -119,6 +121,7 @@ namespace SW.PC.API.Backend.Controllers
         /// GET /api/wash-recipe/active-name
         /// </summary>
         [HttpGet("active-name")]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<WashRecipePlcOperationResult>> ReadActiveName()
         {
             try
@@ -189,6 +192,7 @@ namespace SW.PC.API.Backend.Controllers
         /// OPTIMIZADO: Lecturas en paralelo para máxima velocidad
         /// </summary>
         [HttpGet("read-from-plc")]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<WashRecipePlcOperationResult>> ReadFromPlc()
         {
             try
@@ -395,6 +399,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Body: { stations: [{ stationIndex, boolValues: [...], intValues: [...] }] }
         /// </summary>
         [HttpPost("write-to-plc")]
+        [RequireModulePermission("WashTypes_Editor", "view")]
         public async Task<ActionResult<WashRecipePlcOperationResult>> WriteToPlc([FromBody] WriteWashRecipeToPlcRequest request)
         {
             try
@@ -605,6 +610,7 @@ namespace SW.PC.API.Backend.Controllers
         /// POST /api/wash-recipe/reload-config
         /// </summary>
         [HttpPost("reload-config")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult ReloadConfiguration()
         {
             try

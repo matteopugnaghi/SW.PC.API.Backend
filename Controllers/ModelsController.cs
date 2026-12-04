@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
 using SW.PC.API.Backend.Services;
@@ -84,6 +85,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpGet("{id}/download")]
         [ProducesResponseType(typeof(FileResult), 200)]
         [ProducesResponseType(404)]
+        [AllowAnonymous]
         public async Task<ActionResult> DownloadModel(string id)
         {
             try
@@ -120,6 +122,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpGet("file/{fileName}")]
         [ProducesResponseType(typeof(FileResult), 200)]
         [ProducesResponseType(404)]
+        [AllowAnonymous]
         public async Task<ActionResult> GetModelFile(string fileName)
         {
             try
@@ -150,6 +153,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Thumbnail image</returns>
         [HttpGet("{id}/thumbnail")]
         [ProducesResponseType(404)]
+        [AllowAnonymous]
         public async Task<ActionResult> GetModelThumbnail(string id)
         {
             // Placeholder for thumbnail generation

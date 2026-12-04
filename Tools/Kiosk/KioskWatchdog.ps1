@@ -4,7 +4,7 @@
     Diseñado para IPC táctil (Beckhoff CP2221-0040).
 
 .DESCRIPTION
-    1. Lee configuración desde /api/system/kiosk-config (KioskBrowserPath, Args)
+    1. Detecta el navegador instalado (Edge o Chrome)
     2. Lanza Edge en modo kiosk (pantalla completa)
     3. Watchdog: relanza Edge si se cierra/crashea
     4. Health check: si el backend falla N veces, reinicia servicio AquafrischSupervisor
@@ -141,8 +141,9 @@ function Write-Log {
 function Get-KioskConfig {
     <#
     .SYNOPSIS
-        Lee configuración kiosk desde /api/system/kiosk-config.
-        Si no puede conectar, usa valores por defecto.
+        Prepara las comprobaciones HTTPS del watchdog (certificado autofirmado).
+        Ya no pide /api/system/kiosk-config: ese endpoint exige sesión y el watchdog
+        nunca usó su respuesta (el navegador se detecta en local).
     #>
     try {
         if (-not ([System.Management.Automation.PSTypeName]'TrustAll').Type) {
@@ -159,15 +160,10 @@ public class TrustAll {
 "@
         }
         [TrustAll]::Enable()
-
-        $url = "$SupervisorUrl/api/system/kiosk-config"
-        $response = Invoke-RestMethod -Uri $url -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop
-        Write-Log "Configuración leída desde API"
-        return $response
     } catch {
-        Write-Log "No se pudo leer config del API: $($_.Exception.Message) — usando defaults" 'WARN'
-        return $null
+        Write-Log "No se pudo preparar la comprobación HTTPS: $($_.Exception.Message)" 'WARN'
     }
+    return $null
 }
 
 function Initialize-BrowserConfig {

@@ -114,6 +114,7 @@ public class AuthenticationService : IAuthenticationService, IDisposable
     private readonly IAuditLogService _auditLog;
     private readonly ILogger<AuthenticationService> _logger;
     private readonly IConfiguration _configuration;
+    private readonly IJwtSigningKeyProvider _signingKey;
     private readonly AuthConfiguration _config;
     
     // BCrypt work factor (12 = ~250ms hash time, buen balance seguridad/rendimiento)
@@ -129,27 +130,23 @@ public class AuthenticationService : IAuthenticationService, IDisposable
         ILogger<AuthenticationService> logger,
         IExcelConfigService excelConfig,
         IProjectContextService projectContext,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IJwtSigningKeyProvider signingKey)
     {
         _dbContextFactory = dbContextFactory;
         _auditLog = auditLog;
         _logger = logger;
         _configuration = configuration;
+        _signingKey = signingKey;
         
         // Cargar configuración desde Excel (usando proyecto activo)
         _config = LoadConfigFromExcel(excelConfig, projectContext);
         
-        // JWT Secret Key: SIEMPRE usar appsettings.json para que coincida con el middleware de validación
-        // Esto evita discrepancias entre generación y validación de tokens
-        _config.JwtSecretKey = _configuration["Jwt:Key"] ?? "AquafrischSupervisorSecretKey2024!Min32Chars";
+        // 🔑 La clave que firma los tokens es propia de la instalación (IJwtSigningKeyProvider),
+        // la misma con la que valida el middleware. No se toma de appsettings ni del Excel.
+        _config.JwtSecretKey = string.Empty;
         _config.JwtIssuer = _configuration["Jwt:Issuer"] ?? "AquafrischSupervisor";
         _config.JwtAudience = _configuration["Jwt:Audience"] ?? "AquafrischClients";
-        
-        if (string.IsNullOrEmpty(_config.JwtSecretKey) || _config.JwtSecretKey.Length < 32)
-        {
-            _logger.LogWarning("JWT Secret Key no configurado o muy corto. Usando valor por defecto.");
-            _config.JwtSecretKey = "AquafrischSupervisorSecretKey2024!Min32Chars";
-        }
     }
     
     #region Autenticación
@@ -796,7 +793,7 @@ public class AuthenticationService : IAuthenticationService, IDisposable
             
             // Validar firma JWT
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.UTF8.GetBytes(_config.JwtSecretKey);
+            var key = _signingKey.GetKey();
             
             try
             {
@@ -1038,6 +1035,7 @@ public class AuthenticationService : IAuthenticationService, IDisposable
         {
             result.IsValid = false;
             result.Errors.Add("La contraseña no puede estar vacía");
+            result.ErrorCodes.Add("empty");
             return result;
         }
         
@@ -1045,30 +1043,35 @@ public class AuthenticationService : IAuthenticationService, IDisposable
         {
             result.IsValid = false;
             result.Errors.Add($"La contraseña debe tener al menos {_config.PasswordMinLength} caracteres");
+            result.ErrorCodes.Add("min_length");
         }
         
         if (_config.RequireUppercase && !password.Any(char.IsUpper))
         {
             result.IsValid = false;
             result.Errors.Add("La contraseña debe contener al menos una letra mayúscula");
+            result.ErrorCodes.Add("require_uppercase");
         }
         
         if (_config.RequireLowercase && !password.Any(char.IsLower))
         {
             result.IsValid = false;
             result.Errors.Add("La contraseña debe contener al menos una letra minúscula");
+            result.ErrorCodes.Add("require_lowercase");
         }
         
         if (_config.RequireNumbers && !password.Any(char.IsDigit))
         {
             result.IsValid = false;
             result.Errors.Add("La contraseña debe contener al menos un número");
+            result.ErrorCodes.Add("require_number");
         }
         
         if (_config.RequireSpecialChars && !password.Any(c => !char.IsLetterOrDigit(c)))
         {
             result.IsValid = false;
             result.Errors.Add("La contraseña debe contener al menos un carácter especial");
+            result.ErrorCodes.Add("require_special");
         }
         
         // Verificar patrones comunes inseguros
@@ -1077,6 +1080,7 @@ public class AuthenticationService : IAuthenticationService, IDisposable
         {
             result.IsValid = false;
             result.Errors.Add("La contraseña contiene patrones comunes no permitidos");
+            result.ErrorCodes.Add("common_pattern");
         }
         
         return result;
@@ -1913,7 +1917,7 @@ public class AuthenticationService : IAuthenticationService, IDisposable
     private string GenerateJwtToken(User user, DateTime expiry)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
-        var key = Encoding.UTF8.GetBytes(_config.JwtSecretKey);
+        var key = _signingKey.GetKey();
         
         var claims = new List<Claim>
         {
@@ -2308,6 +2312,7 @@ public class AuthenticationService : IAuthenticationService, IDisposable
 
                 // Banner de login
                 config.ShowLoginBanner = systemConfig.AuthShowLoginBanner;
+                config.ShowLoginUserList = systemConfig.AuthShowLoginUserList;
                 
                 // JWT
                 config.JwtSecretKey = systemConfig.AuthJwtSecretKey;

@@ -17,6 +17,8 @@ namespace SW.PC.API.Backend.Controllers
             _logger = logger;
         }
 
+#if DEBUG
+        // Solo en la compilación de depuración: no existe en lo que se publica.
         /// <summary>
         /// Crear un Excel de ejemplo con elementos pump
         /// </summary>
@@ -149,6 +151,7 @@ namespace SW.PC.API.Backend.Controllers
                 return StatusCode(500, new { message = "Error creando template", error = ex.Message });
             }
         }
+#endif
 
         /// <summary>
         /// Obtener información de las columnas del Excel

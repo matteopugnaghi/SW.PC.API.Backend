@@ -1,6 +1,7 @@
 // 💻 IPC Info Controller - Hardware and OS Information API
 // Provides system information for Industrial PC monitoring
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
 using SW.PC.API.Backend.Services;
@@ -36,6 +37,7 @@ public class IpcInfoController : ControllerBase
     /// </summary>
     [HttpGet("status")]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_HardwareInfo", "InfoPanel_InternalServices" }, "view")]
     public async Task<ActionResult> GetStatus()
     {
         try
@@ -71,6 +73,7 @@ public class IpcInfoController : ControllerBase
     /// <returns>Full system info including OS, CPU, RAM, Disk, Network, Security</returns>
     [HttpGet]
     [ProducesResponseType(typeof(IpcSystemInfo), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_HardwareInfo", "InfoPanel_InternalServices" }, "view")]
     public async Task<ActionResult<IpcSystemInfo>> GetSystemInfo()
     {
         try
@@ -103,6 +106,7 @@ public class IpcInfoController : ControllerBase
     /// <returns>Quick status with usage percentages</returns>
     [HttpGet("quick")]
     [ProducesResponseType(typeof(IpcQuickStatus), StatusCodes.Status200OK)]
+    [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
     public async Task<ActionResult<IpcQuickStatus>> GetQuickStatus()
     {
         try
@@ -122,6 +126,7 @@ public class IpcInfoController : ControllerBase
     /// </summary>
     [HttpGet("os")]
     [ProducesResponseType(typeof(OsInfo), StatusCodes.Status200OK)]
+    [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
     public async Task<ActionResult<OsInfo>> GetOsInfo()
     {
         try
@@ -141,6 +146,7 @@ public class IpcInfoController : ControllerBase
     /// </summary>
     [HttpGet("security")]
     [ProducesResponseType(typeof(SecurityInfo), StatusCodes.Status200OK)]
+    [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
     public async Task<ActionResult<SecurityInfo>> GetSecurityInfo()
     {
         try
@@ -160,6 +166,7 @@ public class IpcInfoController : ControllerBase
     /// </summary>
     [HttpGet("network")]
     [ProducesResponseType(typeof(NetworkInfo), StatusCodes.Status200OK)]
+    [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
     public async Task<ActionResult<NetworkInfo>> GetNetworkInfo()
     {
         try
@@ -181,6 +188,7 @@ public class IpcInfoController : ControllerBase
     /// <returns>Network ports information including TCP/UDP listeners and established connections</returns>
     [HttpGet("ports")]
     [ProducesResponseType(typeof(NetworkPortsInfo), StatusCodes.Status200OK)]
+    [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
     public async Task<ActionResult<NetworkPortsInfo>> GetNetworkPorts()
     {
         try

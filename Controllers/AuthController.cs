@@ -190,8 +190,16 @@ public class AuthController : ControllerBase
     {
         var ipAddress = GetClientIpAddress();
         var token = GetBearerToken();
-        var username = request?.Username ?? "Desconocido";
         var inactivityMinutes = request?.InactivityMinutes ?? 0;
+
+        // 🔒 El usuario sale del token (aunque ya haya caducado), nunca del cuerpo de la petición.
+        // Sin un token firmado por esta instalación no se cierra ninguna sesión ni se anota nada:
+        // el endpoint es público y cualquiera podría escribir en la auditoría con otro nombre.
+        var username = GetUserNameFromSignedToken(token);
+        if (username == null)
+        {
+            return Ok(new AuthOperationResponse { Success = true, Message = "Sin sesión que cerrar" });
+        }
         
         // Si hay token, intentar invalidar la sesión en DB
         if (!string.IsNullOrEmpty(token))
@@ -383,6 +391,12 @@ public class AuthController : ControllerBase
     {
         try
         {
+            // 🔒 Auth_ShowLoginUserList = FALSE: sin sesión no se entregan nombres de usuario
+            if (!_authService.GetConfiguration().ShowLoginUserList)
+            {
+                return Ok(Array.Empty<AvailableUserInfo>());
+            }
+
             var users = await _authService.GetAvailableUsersForLoginAsync();
             return Ok(users);
         }
@@ -857,6 +871,13 @@ public class AuthController : ControllerBase
         }
         return authHeader.Substring(7);
     }
+
+    /// <summary>
+    /// Nombre de usuario de un token firmado por esta instalación, aunque haya caducado.
+    /// null si no hay token o la firma no es la nuestra.
+    /// </summary>
+    private string? GetUserNameFromSignedToken(string? token) =>
+        HttpContext.RequestServices.GetRequiredService<IJwtSigningKeyProvider>().ReadSignedUserName(token);
 
     private int GetCurrentUserId()
     {

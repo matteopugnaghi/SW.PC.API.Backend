@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
+using SW.PC.API.Backend.Authorization;
+using SW.PC.API.Backend.Models;
 using SW.PC.API.Backend.Models.TwinCAT;
 using SW.PC.API.Backend.Models.Database;
 using SW.PC.API.Backend.Models.Excel;
@@ -96,6 +98,17 @@ namespace SW.PC.API.Backend.Hubs
                 {
                     try { rejectedConnection.Abort(); } catch { /* conexión ya cerrada */ }
                 });
+                return;
+            }
+
+            // 🔒 Sesión cerrada por cualquier otro motivo (logout, cierre por el administrador,
+            // inactividad): el token aún no ha caducado, pero ya no da acceso.
+            var closedSessions = httpCtx?.RequestServices.GetService<ISessionRevocationChecker>();
+            if (httpCtx != null && closedSessions != null && await closedSessions.IsSessionClosedAsync(httpCtx))
+            {
+                _logger.LogWarning("⛔ Conexión SignalR rechazada (sesión cerrada) - ConnectionId={ConnectionId}, User={Username}",
+                    Context.ConnectionId, username);
+                Context.Abort();
                 return;
             }
             
@@ -435,6 +448,19 @@ namespace SW.PC.API.Backend.Hubs
         /// </summary>
         public async Task<PlcOperationResponse> WriteVariable(PlcWriteRequest request)
         {
+            // 🔒 Mismo criterio que la pantalla: solo escribe al PLC quien puede usar los botones
+            // de los paneles de la escena (MainView_ScreenDisplay) o del panel de detalle de un
+            // elemento (MainView_DisplayModelLabel). El rol sale de la sesión.
+            if (!await CanWritePlcVariablesAsync(request?.VariableName))
+            {
+                return new PlcOperationResponse
+                {
+                    Success = false,
+                    Message = "No autorizado para escribir al PLC",
+                    Timestamp = DateTime.Now
+                };
+            }
+
             try
             {
                 _logger.LogInformation("🔘 Write request: Variable={VariableName}, Value={Value} (Type: {ValueType}), DataType={DataType}", 
@@ -515,6 +541,60 @@ namespace SW.PC.API.Backend.Hubs
             }
         }
         
+        /// <summary>
+        /// Permisos de módulo que dan derecho a escribir variables del PLC por el hub
+        /// (los dos sitios desde los que la pantalla lo hace).
+        /// </summary>
+        public static readonly string[] PlcWriteModules = { "MainView_ScreenDisplay", "MainView_DisplayModelLabel" };
+
+        private async Task<bool> CanWritePlcVariablesAsync(string? variableName)
+        {
+            var user = Context.User;
+            var http = Context.GetHttpContext();
+            if (user?.Identity?.IsAuthenticated != true || http == null)
+                return false;
+
+            var closedSessions = http.RequestServices.GetService<ISessionRevocationChecker>();
+            if (closedSessions != null && await closedSessions.IsSessionClosedAsync(http))
+            {
+                _logger.LogWarning("⛔ Escritura al PLC rechazada: la sesión de {User} está cerrada", user.Identity?.Name);
+                return false;
+            }
+
+            var origin = OriginContext.FromHttpContext(http);
+            var result = await ModulePermissionEvaluator.EvaluateAsync(
+                user,
+                http.RequestServices.GetService<IRolePermissionsService>(),
+                origin,
+                "edit",
+                PlcWriteModules);
+
+            if (result == ModulePermissionResult.Granted)
+                return true;
+
+            var roles = string.Join(",", user.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value));
+            _logger.LogWarning("⛔ Escritura al PLC rechazada: {User} ({Roles}) → {Variable} [{Result}]",
+                user.Identity?.Name, roles, variableName, result);
+            try
+            {
+                var audit = http.RequestServices.GetService<IAuditLogService>();
+                if (audit != null)
+                {
+                    await audit.LogAsync(
+                        AuditCategory.Security,
+                        AuditAction.PermissionDenied,
+                        AuditResult.Warning,
+                        details: $"Escritura al PLC rechazada: variable '{variableName}'. Roles={roles}" +
+                                 (result == ModulePermissionResult.DeniedByOrigin ? " (restricción de origen)" : ""),
+                        userName: user.Identity?.Name ?? "unknown",
+                        ipAddress: origin.RemoteIp);
+                }
+            }
+            catch { /* la auditoría nunca debe romper la respuesta */ }
+
+            return false;
+        }
+
         /// <summary>
         /// El cliente solicita leer una variable PLC
         /// </summary>

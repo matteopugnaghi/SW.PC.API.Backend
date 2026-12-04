@@ -169,6 +169,8 @@ namespace SW.PC.API.Backend.Controllers
             }
         }
         
+#if DEBUG
+        // Solo en la compilación de depuración: no existe en lo que se publica.
         /// <summary>
         /// [DESARROLLO] Simula activar/desactivar una alarma para testing.
         /// Esto cambia el valor en el TwinCATService simulado y envía el cambio por SignalR.
@@ -215,6 +217,7 @@ namespace SW.PC.API.Backend.Controllers
                 return StatusCode(500, new { error = "Error al simular alarma", message = ex.Message });
             }
         }
+#endif
         
         /// <summary>
         /// Obtiene un resumen rápido del estado de alarmas (para InfoPanel).

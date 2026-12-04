@@ -1,3 +1,4 @@
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
@@ -71,6 +72,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost]
         [ProducesResponseType(typeof(AppConfiguration), 200)]
         [ProducesResponseType(400)]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult<AppConfiguration>> UpdateConfiguration([FromBody] AppConfiguration configuration)
         {
             try
@@ -105,6 +107,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("colors")]
         [ProducesResponseType(typeof(ColorConfiguration), 200)]
         [ProducesResponseType(400)]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult<ColorConfiguration>> UpdateColorConfiguration([FromBody] ColorConfiguration colorConfig)
         {
             try
@@ -157,6 +160,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Installation ID and system info</returns>
         [HttpGet("installation-id")]
         [ProducesResponseType(200)]
+        [AllowAnonymous]
         public async Task<ActionResult> GetInstallationId()
         {
             try
@@ -394,14 +398,17 @@ namespace SW.PC.API.Backend.Controllers
         /// <summary>
         /// Get system configuration from Excel (hoja "System Config")
         /// </summary>
-        /// <param name="fileName">Excel file name or full path (default: project's ProjectConfig.xlsm)</param>
-        /// <returns>System configuration with service settings, PLC config, etc.</returns>
+        /// <param name="fileName">Excel file name inside the project's config folder (default: project's ProjectConfig.xlsm)</param>
+        /// <returns>System configuration with service settings, PLC config, etc. Secret parameters are never returned.</returns>
         [HttpGet("system")]
         [ProducesResponseType(typeof(SystemConfiguration), 200)]
-        public async Task<ActionResult<SystemConfiguration>> GetSystemConfiguration([FromQuery] string? fileName = null)
+        public async Task<ActionResult> GetSystemConfiguration([FromQuery] string? fileName = null)
         {
             try
             {
+                // 🔒 Solo un nombre de fichero: nunca una ruta elegida por quien llama.
+                fileName = string.IsNullOrWhiteSpace(fileName) ? null : Path.GetFileName(fileName);
+
                 // Usar ruta del proyecto si no se especifica fileName
                 var excelPath = fileName ?? _projectContext.ExcelConfigPath;
                 _logger.LogInformation("📄 Loading system configuration from Excel: {ExcelPath} (proyecto: {Project})", excelPath, _projectContext.ProjectId);
@@ -415,7 +422,10 @@ namespace SW.PC.API.Backend.Controllers
                 }
                 
                 _logger.LogInformation("? Returning system configuration");
-                return Ok(systemConfig);
+                var jsonOptions = HttpContext.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>()
+                    .Value.JsonSerializerOptions;
+                return Ok(SystemConfigurationRedactor.ToClientJson(systemConfig, jsonOptions));
             }
             catch (FileNotFoundException ex)
             {
@@ -665,6 +675,7 @@ namespace SW.PC.API.Backend.Controllers
         [Authorize]
         [ProducesResponseType(200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("MainView_SemiAuto", "view")]
         public async Task<ActionResult> ToggleSemiautomaticElement([FromBody] SemiautomaticToggleRequest request)
         {
             try

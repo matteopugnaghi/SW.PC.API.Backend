@@ -15,6 +15,9 @@
 // Uso:
 //   [RequireModulePermission("ExportManager", "view")]
 //   [RequireModulePermission("ExportManager", "edit")]
+//   [RequireModulePermission(new[] { "InfoPanel_AuditLog", "OpcUaView" }, "view")]
+//     → basta con tener el permiso en UNO de los módulos (un dato que usan varios
+//       apartados de la pantalla).
 // ============================================================================
 
 using System.Security.Claims;
@@ -29,17 +32,34 @@ namespace SW.PC.API.Backend.Authorization;
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = true)]
 public sealed class RequireModulePermissionAttribute : Attribute, IAsyncAuthorizationFilter
 {
-    private readonly string _module;
+    private readonly string[] _modules;
     private readonly string _action;
 
+    /// <summary>Módulos admitidos, separados por '|' cuando hay más de uno.</summary>
+    public string Module => string.Join("|", _modules);
+    public IReadOnlyList<string> Modules => _modules;
+    public string Action => _action;
+
     public RequireModulePermissionAttribute(string module, string action)
+        : this(new[] { module }, action)
     {
-        _module = module;
+    }
+
+    public RequireModulePermissionAttribute(string[] modules, string action)
+    {
+        if (modules == null || modules.Length == 0)
+            throw new ArgumentException("Hace falta al menos un módulo", nameof(modules));
+        _modules = modules;
         _action = action;
     }
 
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
+        // Una acción marcada [AllowAnonymous] (p. ej. una imagen) no se restringe aunque el
+        // atributo esté puesto en la clase del controlador.
+        if (context.ActionDescriptor.EndpointMetadata.OfType<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().Any())
+            return;
+
         var user = context.HttpContext.User;
         if (user?.Identity?.IsAuthenticated != true)
         {
@@ -47,44 +67,16 @@ public sealed class RequireModulePermissionAttribute : Attribute, IAsyncAuthoriz
             return;
         }
 
-        // Bypass total para SuperAdmin
-        if (user.IsInRole("SuperAdmin"))
-            return;
-
         var svc = context.HttpContext.RequestServices.GetService<IRolePermissionsService>();
-        if (svc == null)
-        {
-            context.Result = new ForbidResult();
-            return;
-        }
-
-        // Recoge todos los roles del usuario (normalmente uno solo)
-        var roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
-        if (roles.Count == 0)
-        {
-            context.Result = new ForbidResult();
-            return;
-        }
-
         var origin = OriginContext.FromHttpContext(context.HttpContext);
-        bool grantedButBlockedByOrigin = false;
 
-        foreach (var role in roles)
-        {
-            var vp = await svc.GetModulePermissionAsync(role, _module);
-            if (vp == null) continue;
-            if (!OriginPermissionEvaluator.GrantsAction(vp, _action)) continue;
-
-            // El rol concede la acción → evaluar restricción por origen de la fila
-            if (OriginPermissionEvaluator.IsAllowed(vp.AllowedOrigins, origin))
-                return; // ✅ permitido
-
-            grantedButBlockedByOrigin = true;
-        }
+        var result = await ModulePermissionEvaluator.EvaluateAsync(user, svc, origin, _action, _modules);
+        if (result == ModulePermissionResult.Granted)
+            return;
 
         // 🔒 EU CRA — Auditar denegación por restricción de origen (el rol tenía el
         // permiso, pero la fila está limitada a otros equipos/IPs).
-        if (grantedButBlockedByOrigin)
+        if (result == ModulePermissionResult.DeniedByOrigin)
         {
             try
             {
@@ -92,11 +84,12 @@ public sealed class RequireModulePermissionAttribute : Attribute, IAsyncAuthoriz
                 if (audit != null)
                 {
                     var username = user.Identity?.Name ?? "unknown";
+                    var roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value);
                     await audit.LogAsync(
                         AuditCategory.Security,
                         AuditAction.PermissionDenied,
                         AuditResult.Warning,
-                        details: $"Permiso '{_module}.{_action}' denegado por restricción de origen. " +
+                        details: $"Permiso '{Module}.{_action}' denegado por restricción de origen. " +
                                  $"IP={origin.RemoteIp ?? "?"}, Equipo={origin.MachineName ?? "(sin cert)"}, " +
                                  $"Roles={string.Join(",", roles)}",
                         userName: username,

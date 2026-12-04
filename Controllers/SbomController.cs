@@ -1,6 +1,7 @@
 // 📋 SBOM Controller - Software Bill of Materials API
 // EU CRA Compliance: Endpoints for SBOM generation and retrieval
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using SW.PC.API.Backend.Models;
@@ -34,6 +35,7 @@ public class SbomController : ControllerBase
     /// <returns>Current SBOM status</returns>
     [HttpGet("status")]
     [ProducesResponseType(typeof(SbomStatus), StatusCodes.Status200OK)]
+    [RequireModulePermission(new[] { "InfoPanel_SBOM", "InfoPanel_ComplianceCompact" }, "view")]
     public async Task<ActionResult<SbomStatus>> GetStatus()
     {
         _logger.LogDebug("📋 GET /api/sbom/status");
@@ -48,6 +50,7 @@ public class SbomController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(SbomDocument), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [RequireModulePermission("InfoPanel_SBOM", "view")]
     public async Task<ActionResult<SbomDocument>> GetSbom()
     {
         _logger.LogDebug("📋 GET /api/sbom");
@@ -69,6 +72,7 @@ public class SbomController : ControllerBase
     [Produces("application/json")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [RequireModulePermission("InfoPanel_SBOM", "view")]
     public async Task<IActionResult> DownloadSbom()
     {
         _logger.LogInformation("📥 GET /api/sbom/download");
@@ -101,6 +105,7 @@ public class SbomController : ControllerBase
     [HttpPost("generate")]
     [ProducesResponseType(typeof(SbomGenerateResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(SbomGenerateResult), StatusCodes.Status500InternalServerError)]
+    [RequireModulePermission("InfoPanel_SBOM", "view")]
     public async Task<ActionResult<SbomGenerateResult>> GenerateSbom([FromBody] SbomGenerateRequest? request = null)
     {
         request ??= new SbomGenerateRequest();
@@ -127,6 +132,7 @@ public class SbomController : ControllerBase
     [HttpGet("components")]
     [ProducesResponseType(typeof(IEnumerable<SbomComponent>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [RequireModulePermission("InfoPanel_SBOM", "view")]
     public async Task<ActionResult<IEnumerable<SbomComponent>>> GetComponents([FromQuery] string? type = null)
     {
         _logger.LogDebug("📋 GET /api/sbom/components?type={Type}", type);
@@ -160,6 +166,7 @@ public class SbomController : ControllerBase
     [HttpGet("summary")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [RequireModulePermission("InfoPanel_SBOM", "view")]
     public async Task<ActionResult> GetSummary()
     {
         _logger.LogDebug("📋 GET /api/sbom/summary");

@@ -1,3 +1,4 @@
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using SW.PC.API.Backend.Services;
@@ -33,6 +34,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📊 Obtener estado del sistema de auditoría
         /// </summary>
         [HttpGet("status")]
+        [RequireModulePermission(new[] { "InfoPanel_AuditLog", "InfoPanel_InternalServices" }, "view")]
         public async Task<IActionResult> GetStatus()
         {
             try
@@ -51,6 +53,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📋 Obtener logs recientes
         /// </summary>
         [HttpGet("recent")]
+        [RequireModulePermission("InfoPanel_AuditLog", "view")]
         public async Task<IActionResult> GetRecentLogs([FromQuery] int count = 50)
         {
             try
@@ -69,6 +72,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 🔍 Consultar logs con filtros
         /// </summary>
         [HttpGet("logs")]
+        [RequireModulePermission("InfoPanel_AuditLog", "view")]
         public async Task<IActionResult> GetLogs([FromQuery] AuditLogQuery query)
         {
             try
@@ -87,6 +91,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📤 Exportar logs
         /// </summary>
         [HttpGet("export")]
+        [RequireModulePermission("InfoPanel_AuditLog", "view")]
         public async Task<IActionResult> ExportLogs([FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null)
         {
             try
@@ -130,6 +135,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📊 Obtener resumen de auditoría
         /// </summary>
         [HttpGet("summary")]
+        [RequireModulePermission("InfoPanel_AuditLog", "view")]
         public async Task<IActionResult> GetSummary([FromQuery] int days = 7)
         {
             try
@@ -148,6 +154,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📋 Obtener logs por categoría
         /// </summary>
         [HttpGet("logs/category/{category}")]
+        [RequireModulePermission(new[] { "InfoPanel_AuditLog", "ModbusView", "OpcUaView" }, "view")]
         public async Task<IActionResult> GetLogsByCategory(string category, [FromQuery] int take = 50)
         {
             try
@@ -177,6 +184,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📋 Obtener logs de integridad
         /// </summary>
         [HttpGet("integrity")]
+        [RequireModulePermission("InfoPanel_AuditLog", "view")]
         public async Task<IActionResult> GetIntegrityLogs([FromQuery] int take = 50)
         {
             return await GetLogsByCategory("Integrity", take);
@@ -186,6 +194,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 📋 Obtener logs de vulnerabilidades
         /// </summary>
         [HttpGet("vulnerabilities")]
+        [RequireModulePermission("InfoPanel_AuditLog", "view")]
         public async Task<IActionResult> GetVulnerabilityLogs([FromQuery] int take = 50)
         {
             return await GetLogsByCategory("Vulnerability", take);

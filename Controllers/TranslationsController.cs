@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Services;
 using System.Text.Json;
@@ -37,6 +38,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Objeto con metadata, páginas y traducciones</returns>
         [HttpGet]
         [ProducesResponseType(typeof(TranslationsData), 200)]
+        [AllowAnonymous]
         public async Task<ActionResult<TranslationsData>> GetAllTranslations()
         {
             try
@@ -61,6 +63,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Limpia la caché de traducciones (para desarrollo)
         /// </summary>
         [HttpPost("clear-cache")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult ClearCache()
         {
             lock (_cacheLock)
@@ -78,6 +81,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Traducciones de la página solicitada</returns>
         [HttpGet("page/{pageId}")]
         [ProducesResponseType(typeof(PageTranslationsResponse), 200)]
+        [AllowAnonymous]
         public async Task<ActionResult<PageTranslationsResponse>> GetPageTranslations(string pageId)
         {
             try
@@ -141,6 +145,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Configuración de internacionalización</returns>
         [HttpGet("config")]
         [ProducesResponseType(typeof(I18nConfigResponse), 200)]
+        [AllowAnonymous]
         public async Task<ActionResult<I18nConfigResponse>> GetI18nConfig()
         {
             try
@@ -169,6 +174,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpPost("invalidate-cache")]
         [ProducesResponseType(200)]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult InvalidateCache()
         {
             lock (_cacheLock)
@@ -191,6 +197,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <returns>Texto traducido</returns>
         [HttpGet("label/{labelId}")]
         [ProducesResponseType(typeof(LabelTranslationResponse), 200)]
+        [AllowAnonymous]
         public async Task<ActionResult<LabelTranslationResponse>> GetLabelTranslation(string labelId, [FromQuery] string? language = null)
         {
             try

@@ -159,6 +159,7 @@ public class RolePermissionsService : IRolePermissionsService
 
             role.PermissionsJson = permissionsJson;
             await context.SaveChangesAsync();
+            _authorizationCache.Clear(); // el cambio de permisos se aplica al instante
 
             _logger.LogInformation("Permisos del rol {RoleName} actualizados por {UpdatedBy}", 
                 roleName, updatedBy);
@@ -333,14 +334,28 @@ public class RolePermissionsService : IRolePermissionsService
         }
     }
 
+    // Los permisos se consultan en cada petición a una acción con [RequireModulePermission]
+    // (algunas, varias veces por segundo): se recuerdan unos segundos para no leer la base de
+    // datos cada vez. Guardar permisos vacía esta memoria.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (RolePermissions Permissions, DateTime LoadedAt)>
+        _authorizationCache = new();
+    private static readonly TimeSpan AuthorizationCacheTime = TimeSpan.FromSeconds(5);
+
     public async Task<ViewPermission?> GetModulePermissionAsync(string roleName, string module)
     {
         try
         {
-            var permissions = await GetRolePermissionsAsync(roleName);
             var moduleProperty = typeof(ModulePermissions).GetProperty(module);
             if (moduleProperty == null) return null;
-            return moduleProperty.GetValue(permissions.Modules) as ViewPermission;
+
+            var key = $"{_projectContext.ProjectId}|{roleName}";
+            if (!_authorizationCache.TryGetValue(key, out var cached)
+                || DateTime.UtcNow - cached.LoadedAt > AuthorizationCacheTime)
+            {
+                cached = (await GetRolePermissionsAsync(roleName), DateTime.UtcNow);
+                _authorizationCache[key] = cached;
+            }
+            return moduleProperty.GetValue(cached.Permissions.Modules) as ViewPermission;
         }
         catch (Exception ex)
         {

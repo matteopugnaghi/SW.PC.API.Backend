@@ -8,6 +8,7 @@
 // - GET /api/fast-config/image: Obtener imagen de ayuda
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
@@ -231,6 +232,7 @@ namespace SW.PC.API.Backend.Controllers
         [Authorize]
         [ProducesResponseType(200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("MainView_FastConfig", "view")]
         public async Task<ActionResult> WriteToPlc([FromBody] FastConfigurationWriteRequest request)
         {
             try

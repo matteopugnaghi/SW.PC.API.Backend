@@ -5,6 +5,7 @@
 // Los documentos llegan ya generados como PDF desde el servidor empresa.
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
@@ -42,6 +43,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents?scope=Project&amp;category=Technical&amp;page=1&amp;pageSize=50
     /// </summary>
     [HttpGet]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetDocuments([FromQuery] DocumentFilter filter)
     {
         try
@@ -68,6 +70,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/{id}
     /// </summary>
     [HttpGet("{id}")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetDocument(string id)
     {
         try
@@ -89,6 +92,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/by-slug/{slug}
     /// </summary>
     [HttpGet("by-slug/{slug}")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetDocumentBySlug(string slug)
     {
         try
@@ -114,6 +118,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/tree
     /// </summary>
     [HttpGet("tree")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetDocumentTree()
     {
         try
@@ -137,6 +142,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/stats
     /// </summary>
     [HttpGet("stats")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetStats()
     {
         try
@@ -156,6 +162,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/cra-status
     /// </summary>
     [HttpGet("cra-status")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetCraStatus()
     {
         try
@@ -179,6 +186,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/{id}/download
     /// </summary>
     [HttpGet("{id}/download")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> DownloadFile(string id)
     {
         try
@@ -205,6 +213,7 @@ public class DocumentsController : ControllerBase
     /// POST /api/documents/sync
     /// </summary>
     [HttpPost("sync")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> SyncFromFilesystem()
     {
         try
@@ -224,6 +233,7 @@ public class DocumentsController : ControllerBase
     /// POST /api/documents/sync/master
     /// </summary>
     [HttpPost("sync/master")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> SyncMaster()
     {
         try
@@ -243,6 +253,7 @@ public class DocumentsController : ControllerBase
     /// POST /api/documents/sync/project
     /// </summary>
     [HttpPost("sync/project")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> SyncProject()
     {
         try
@@ -262,6 +273,7 @@ public class DocumentsController : ControllerBase
     /// POST /api/documents/dms-notify
     /// </summary>
     [HttpPost("dms-notify")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> DmsPublishNotify([FromBody] DmsPublishNotifyRequest request)
     {
         try
@@ -291,6 +303,7 @@ public class DocumentsController : ControllerBase
     /// GET /api/documents/categories
     /// </summary>
     [HttpGet("categories")]
+    [RequireModulePermission("DocumentsView", "view")]
     public async Task<IActionResult> GetCategories()
     {
         try

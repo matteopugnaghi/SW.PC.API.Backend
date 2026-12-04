@@ -355,7 +355,8 @@ public class HostInterlockTests : IDisposable
             NullLogger<AuthenticationService>.Instance,
             new Mock<IExcelConfigService>().Object,
             projectContext.Object,
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build(),
+            Mock.Of<IJwtSigningKeyProvider>(k => k.GetKey() == new byte[64]));
     }
 
     private static void AddLoginUser(AquafrischDbContext db, string username, string roleName)

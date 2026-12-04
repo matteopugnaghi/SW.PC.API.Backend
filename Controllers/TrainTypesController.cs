@@ -11,6 +11,7 @@
 // - GET /api/train-types/config: Obtener configuración de Excel (TrainRecipe)
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -59,6 +60,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(List<TrainTypeListDto>), 200)]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<List<TrainTypeListDto>>> GetAllTrainTypes([FromQuery] bool includeInactive = false)
         {
             try
@@ -104,6 +106,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpGet("{id:int}")]
         [ProducesResponseType(typeof(TrainTypeDetailDto), 200)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<TrainTypeDetailDto>> GetTrainType(int id)
         {
             try
@@ -163,6 +166,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost]
         [ProducesResponseType(typeof(TrainTypeDetailDto), 201)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("TrainTypes_Editor", "view")]
         public async Task<ActionResult<TrainTypeDetailDto>> CreateTrainType([FromBody] TrainTypeCreateDto dto)
         {
             try
@@ -247,6 +251,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(TrainTypeDetailDto), 200)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("TrainTypes_Editor", "view")]
         public async Task<ActionResult<TrainTypeDetailDto>> UpdateTrainType(int id, [FromBody] TrainTypeUpdateDto dto)
         {
             try
@@ -408,6 +413,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("active")]
         [ProducesResponseType(typeof(ActiveTrainTypeDto), 200)]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<ActiveTrainTypeDto>> GetActiveTrainType()
         {
             try
@@ -456,6 +462,7 @@ namespace SW.PC.API.Backend.Controllers
         [ProducesResponseType(typeof(ActiveTrainTypeDto), 200)]
         [ProducesResponseType(400)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<ActiveTrainTypeDto>> SelectTrainType([FromBody] SelectTrainTypeDto dto)
         {
             try
@@ -536,6 +543,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("write-to-plc")]
         [ProducesResponseType(typeof(WriteToPlcResponseDto), 200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("TrainTypes_WritePLC1", "view")]
         public async Task<ActionResult<WriteToPlcResponseDto>> WriteToPlc()
         {
             try
@@ -570,6 +578,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("save-from-plc")]
         [ProducesResponseType(typeof(TrainTypeDetailDto), 200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("TrainTypes_Save", "view")]
         public async Task<ActionResult<TrainTypeDetailDto>> SaveFromPlc([FromBody] SaveFromPlcDto dto)
         {
             try
@@ -723,6 +732,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("{id:int}/write-to-plc")]
         [ProducesResponseType(200)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("TrainTypes_WritePLC1", "view")]
         public async Task<ActionResult> WriteTrainTypeToPlc(int id)
         {
             try
@@ -779,6 +789,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("{id:int}/write-to-plc-alternate")]
         [ProducesResponseType(200)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("TrainTypes_WritePLC2", "view")]
         public async Task<ActionResult> WriteTrainTypeToPlcAlternate(int id)
         {
             try
@@ -856,6 +867,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpPost("write-recipe-to-plc")]
         [ProducesResponseType(200)]
+        [RequireModulePermission("TrainTypes_WritePLC1", "view")]
         public async Task<ActionResult> WriteRecipeToPlc([FromBody] TrainRecipeWriteRequest request)
         {
             try
@@ -1006,8 +1018,8 @@ namespace SW.PC.API.Backend.Controllers
         /// Obtener configuración de TrainRecipe desde Excel
         /// </summary>
         [HttpGet("config")]
-        [AllowAnonymous]
         [ProducesResponseType(typeof(TrainRecipeConfiguration), 200)]
+        [RequireModulePermission("TrainTypesView", "view")]
         public async Task<ActionResult<TrainRecipeConfiguration>> GetTrainRecipeConfig()
         {
             try
@@ -1036,6 +1048,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpPost("seed")]
         [ProducesResponseType(typeof(TrainTypeDetailDto), 201)]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult<TrainTypeDetailDto>> SeedFromExcel([FromBody] TrainTypeSeedRequest request)
         {
             try

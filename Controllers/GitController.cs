@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Services;
 using SW.PC.API.Backend.Models;
@@ -37,6 +38,7 @@ public class DeploymentCertificate
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize(Roles = "SuperAdmin")]
 public class GitController : ControllerBase
 {
     private readonly IGitOperationsService _gitService;

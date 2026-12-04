@@ -3,6 +3,7 @@
 // Serves in-memory log buffer (Warning/Error/Critical)
 // No persistence - buffer clears on backend restart
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
@@ -35,6 +36,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Returns newest entries first.
         /// </summary>
         [HttpGet]
+        [RequireModulePermission("InfoPanel_SessionLog", "view")]
         public ActionResult<IReadOnlyList<SystemLogEntry>> GetLogs([FromQuery] SystemLogQuery? query)
         {
             try
@@ -58,6 +60,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Used by the compact card in InfoPanel.
         /// </summary>
         [HttpGet("summary")]
+        [RequireModulePermission("InfoPanel_SessionLog", "view")]
         public ActionResult<SystemLogSummary> GetSummary()
         {
             try

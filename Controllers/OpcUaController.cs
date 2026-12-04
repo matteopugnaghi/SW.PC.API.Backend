@@ -1,3 +1,4 @@
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models.OpcUa;
@@ -29,6 +30,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("status")]
         [ProducesResponseType(typeof(OpcUaServerStatus), StatusCodes.Status200OK)]
+        [RequireModulePermission("OpcUaView", "view")]
         public ActionResult<OpcUaServerStatus> GetStatus()
         {
             var status = _opcUaService.GetStatus();
@@ -40,6 +42,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("config")]
         [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+        [RequireModulePermission("OpcUaView", "view")]
         public ActionResult GetConfig()
         {
             var config = _opcUaService.GetConfig();
@@ -76,6 +79,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("variables")]
         [ProducesResponseType(typeof(List<OpcUaVariable>), StatusCodes.Status200OK)]
+        [RequireModulePermission("OpcUaView", "view")]
         public ActionResult<List<OpcUaVariable>> GetVariables()
         {
             return Ok(_opcUaService.GetVariables());
@@ -86,6 +90,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("alarms")]
         [ProducesResponseType(typeof(List<OpcUaAlarm>), StatusCodes.Status200OK)]
+        [RequireModulePermission("OpcUaView", "view")]
         public ActionResult<List<OpcUaAlarm>> GetAlarms()
         {
             return Ok(_opcUaService.GetAlarms());
@@ -96,6 +101,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("clients")]
         [ProducesResponseType(typeof(List<OpcUaClientInfo>), StatusCodes.Status200OK)]
+        [RequireModulePermission("OpcUaView", "view")]
         public ActionResult<List<OpcUaClientInfo>> GetClients()
         {
             var status = _opcUaService.GetStatus();
@@ -107,6 +113,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("values")]
         [ProducesResponseType(typeof(Dictionary<string, object>), StatusCodes.Status200OK)]
+        [RequireModulePermission("OpcUaView", "view")]
         public ActionResult GetCurrentValues()
         {
             return Ok(_opcUaService.GetCurrentValues());

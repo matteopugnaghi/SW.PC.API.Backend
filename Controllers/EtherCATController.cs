@@ -1,3 +1,4 @@
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models.EtherCAT;
@@ -33,6 +34,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Obtiene el estado de configuración del diagnóstico EtherCAT
         /// </summary>
         [HttpGet("config")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public ActionResult<EtherCATConfigResponse> GetConfiguration()
         {
             var config = _etherCATService.GetConfiguration();
@@ -52,6 +54,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Útil para debugging cuando no se cargan datos
         /// </summary>
         [HttpGet("test-connection")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<EtherCATConnectionDiagnostics>> TestConnection()
         {
             _logger.LogInformation("🔍 Solicitud de test de conexión EtherCAT");
@@ -78,6 +81,8 @@ namespace SW.PC.API.Backend.Controllers
             }
         }
 
+#if DEBUG
+        // Solo en la compilación de depuración: no existe en lo que se publica.
         /// <summary>
         /// 🔬 Escanea símbolos del PLC para encontrar variables EtherCAT (usando TcAdsSymbolInfoLoader)
         /// </summary>
@@ -362,7 +367,10 @@ namespace SW.PC.API.Backend.Controllers
                 });
             }
         }
+#endif
 
+#if DEBUG
+        // Solo en la compilación de depuración: no existe en lo que se publica.
         /// <summary>
         /// 🔬 Escanea símbolos del puerto 27905 (EtherCAT Master) - Método Sample06 de Beckhoff
         /// </summary>
@@ -568,12 +576,14 @@ namespace SW.PC.API.Backend.Controllers
                 });
             }
         }
+#endif
 
         /// <summary>
         /// Obtiene el resumen rápido de la red EtherCAT (para panel compacto)
         /// Ligero y rápido, ideal para mostrar en InfoPanel
         /// </summary>
         [HttpGet("summary")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<EtherCATSummary>> GetSummary()
         {
             if (!_etherCATService.IsEnabled)
@@ -608,6 +618,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         /// <param name="rescan">Si es true, fuerza un escaneo completo ignorando configuración guardada</param>
         [HttpGet("topology")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<EtherCATTopology>> GetTopology([FromQuery] bool rescan = false)
         {
             if (!_etherCATService.IsEnabled)
@@ -650,6 +661,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Si no hay configuración guardada, retorna null y el frontend debe usar /topology normal.
         /// </summary>
         [HttpGet("topology/optimized")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<EtherCATTopology>> GetOptimizedTopology()
         {
             if (!_etherCATService.IsEnabled)
@@ -787,6 +799,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Obtiene información detallada de un esclavo específico
         /// </summary>
         [HttpGet("slave/{address:int}")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<EtherCATSlaveNode>> GetSlaveInfo(int address)
         {
             if (!_etherCATService.IsEnabled)
@@ -815,6 +828,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Útil para vistas de lista/tabla
         /// </summary>
         [HttpGet("slaves")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<List<EtherCATSlaveNode>>> GetSlaves()
         {
             if (!_etherCATService.IsEnabled)
@@ -842,6 +856,7 @@ namespace SW.PC.API.Backend.Controllers
         /// El PLC lo procesará y pondrá a FALSE automáticamente.
         /// </summary>
         [HttpPost("clear-crc")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<ActionResult> ClearCRCErrors()
         {
             _logger.LogInformation("🧹 Solicitud de limpieza de contadores CRC");
@@ -881,6 +896,7 @@ namespace SW.PC.API.Backend.Controllers
         /// El PLC lo procesará y pondrá a FALSE automáticamente.
         /// </summary>
         [HttpPost("clear-frames")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<ActionResult> ClearFrameErrors()
         {
             _logger.LogInformation("🧹 Solicitud de limpieza de contadores de Frames");
@@ -958,6 +974,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Fuerza una nueva lectura de la topología (invalida cache)
         /// </summary>
         [HttpPost("refresh")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<ActionResult<EtherCATTopology>> RefreshTopology()
         {
             if (!_etherCATService.IsEnabled)
@@ -1049,6 +1066,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Obtiene la configuración guardada (si existe)
         /// </summary>
         [HttpGet("configuration")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<SavedConfigurationResponse>> GetSavedConfiguration()
         {
             try
@@ -1117,6 +1135,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Devuelve información sobre esclavos faltantes, nuevos o con cambios
         /// </summary>
         [HttpGet("configuration/compare")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<EtherCATConfigurationComparison>> CompareConfiguration()
         {
             if (!_etherCATService.IsEnabled)
@@ -1146,6 +1165,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Útil para vista de diagnóstico rápido
         /// </summary>
         [HttpGet("errors")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<List<SlaveErrorSummary>>> GetErrors()
         {
             if (!_etherCATService.IsEnabled)
@@ -1187,6 +1207,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Muestra cuántos dispositivos/vendors están cargados desde los archivos de TwinCAT
         /// </summary>
         [HttpGet("esi/stats")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public ActionResult<ESICacheStats> GetESIStats()
         {
             try
@@ -1205,6 +1226,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Fuerza recarga del cache de archivos ESI
         /// </summary>
         [HttpPost("esi/refresh")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<ActionResult<ESICacheStats>> RefreshESICache()
         {
             try
@@ -1225,6 +1247,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Busca información de un dispositivo por VendorId y ProductCode
         /// </summary>
         [HttpGet("esi/device/{vendorId:long}/{productCode:long}")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public ActionResult<ESIDeviceInfo> GetESIDeviceInfo(long vendorId, long productCode)
         {
             try
@@ -1247,6 +1270,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 🔍 Busca información de un dispositivo por sType (ej: EL2798, EK1122-0000-0018)
         /// </summary>
         [HttpGet("esi/search/{sType}")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public ActionResult<object> SearchESIByType(string sType)
         {
             try
@@ -1285,6 +1309,7 @@ namespace SW.PC.API.Backend.Controllers
         /// 🔍 Lista todos los Types en el cache ESI (filtrado opcional)
         /// </summary>
         [HttpGet("esi/types")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public ActionResult<object> ListESITypes([FromQuery] string? filter = null, [FromQuery] int limit = 100)
         {
             try
@@ -1322,6 +1347,8 @@ namespace SW.PC.API.Backend.Controllers
             }
         }
 
+#if DEBUG
+        // Solo en la compilación de depuración: no existe en lo que se publica.
         /// <summary>
         /// 🔬 Lee símbolos usando SymbolLoaderFactory (mismo método que Sample06 de Beckhoff)
         /// Este es el método correcto y probado que funciona en Sample06
@@ -1549,12 +1576,14 @@ namespace SW.PC.API.Backend.Controllers
                 });
             }
         }
+#endif
 
         /// <summary>
         /// 🔬 Lee información de TODOS los esclavos EtherCAT directamente del Master
         /// Usa Index Groups específicos del EtherCAT Master (no depende de Create Symbols)
         /// </summary>
         [HttpGet("master-slaves")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<object>> ReadMasterSlaves([FromQuery] int port = 27905)
         {
             var config = _etherCATService.GetConfiguration();
@@ -1817,6 +1846,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Usa las estructuras ST_SlaveStateInfo, ST_TopologyData, etc.
         /// </summary>
         [HttpGet("plc-diag")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<object>> ReadPLCDiagnostic([FromQuery] string? fbInstance = null)
         {
             var config = _etherCATService.GetConfiguration();
@@ -2362,6 +2392,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Basado en el XML exportado del FB - Lee: arrSlaveInfo, arrTopologyData, arrSlaveStates
         /// </summary>
         [HttpGet("plc-diag-full")]
+        [RequireModulePermission("InfoPanel_HardwareInfo", "view")]
         public async Task<ActionResult<object>> ReadPLCDiagnosticFull([FromQuery] string? fbInstance = null)
         {
             var config = _etherCATService.GetConfiguration();

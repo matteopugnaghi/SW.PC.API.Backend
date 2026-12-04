@@ -54,6 +54,7 @@ public class CertificateController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    [AllowAnonymous]
     public IActionResult DownloadPublicCertificate()
     {
         try
@@ -83,6 +84,7 @@ public class CertificateController : ControllerBase
     [HttpGet("info")]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [AllowAnonymous]
     public IActionResult GetCertificateInfo()
     {
         try
@@ -140,6 +142,7 @@ public class CertificateController : ControllerBase
     /// </summary>
     [HttpGet("instructions")]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [AllowAnonymous]
     public IActionResult GetInstallInstructions()
     {
         var cert = LoadServerCertificate();
@@ -213,6 +216,7 @@ public class CertificateController : ControllerBase
     /// </summary>
     [HttpGet("install-script")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [AllowAnonymous]
     public IActionResult GetInstallScript()
     {
         var serverHost = Request.Host.Host;

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Models;
 using SW.PC.API.Backend.Services;
@@ -154,6 +155,7 @@ namespace SW.PC.API.Backend.Controllers
         /// <param name="elements">Lista de elementos a guardar</param>
         /// <returns>Resultado de la operación</returns>
         [HttpPost]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult> SavePumpElements([FromBody] List<PumpElement3D> elements)
         {
             try

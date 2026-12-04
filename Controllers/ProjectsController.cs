@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SW.PC.API.Backend.Services;
 
@@ -38,11 +39,18 @@ namespace SW.PC.API.Backend.Controllers
         }
         
         /// <summary>
-        /// Lista todos los proyectos disponibles
+        /// Lista todos los proyectos disponibles.
+        /// Sin sesión solo responde en Development (selector de proyecto de la pantalla de login).
         /// </summary>
         [HttpGet]
+        [AllowAnonymous]
         public ActionResult<IEnumerable<ProjectInfo>> GetProjects()
         {
+            if (!_environment.IsDevelopment() && User.Identity?.IsAuthenticated != true)
+            {
+                return Unauthorized();
+            }
+
             try
             {
                 var projects = _globalContext.GetAvailableProjects().ToList();
@@ -73,6 +81,7 @@ namespace SW.PC.API.Backend.Controllers
         ///   → Controla el Git panel (production = solo TwinCAT editable)
         /// </summary>
         [HttpGet("active")]
+        [AllowAnonymous]
         public ActionResult<object> GetActiveProject()
         {
             try
@@ -84,16 +93,11 @@ namespace SW.PC.API.Backend.Controllers
                 // ASPNETCORE_ENVIRONMENT → controla si se permite seleccionar proyectos
                 // El servidor empresa usa --environment Development para multi-tenant
                 var allowProjectSelection = _environment.IsDevelopment();
-                
-                return Ok(new
-                {
-                    projectId = _requestContext.ProjectId,
-                    isMultiProjectMode = _requestContext.IsMultiProjectMode,
-                    isDevelopmentMode = environmentMode == "development", // Mantener por compatibilidad
-                    allowProjectSelection = allowProjectSelection, // NUEVO: basado en ASPNETCORE_ENVIRONMENT
-                    environmentMode = environmentMode,
-                    globalProjectId = _globalContext.ActiveProjectId,
-                    paths = new
+
+                // 🔒 Público (login y comprobación de arranque del despliegue): las rutas de disco
+                // solo se devuelven con sesión.
+                var paths = User.Identity?.IsAuthenticated == true
+                    ? new
                     {
                         basePath = _requestContext.ProjectBasePath,
                         configPath = _requestContext.ConfigPath,
@@ -103,6 +107,17 @@ namespace SW.PC.API.Backend.Controllers
                         excelConfigPath = _requestContext.ExcelConfigPath,
                         databasePath = _requestContext.DatabasePath
                     }
+                    : null;
+                
+                return Ok(new
+                {
+                    projectId = _requestContext.ProjectId,
+                    isMultiProjectMode = _requestContext.IsMultiProjectMode,
+                    isDevelopmentMode = environmentMode == "development", // Mantener por compatibilidad
+                    allowProjectSelection = allowProjectSelection, // NUEVO: basado en ASPNETCORE_ENVIRONMENT
+                    environmentMode = environmentMode,
+                    globalProjectId = _globalContext.ActiveProjectId,
+                    paths
                 });
             }
             catch (Exception ex)
@@ -116,6 +131,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Verifica si existe un proyecto
         /// </summary>
         [HttpGet("{projectId}/exists")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult<object> ProjectExists(string projectId)
         {
             try
@@ -134,6 +150,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Crea la estructura de carpetas para un nuevo proyecto
         /// </summary>
         [HttpPost("{projectId}/create")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult<object>> CreateProject(string projectId)
         {
             try
@@ -190,6 +207,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Obtiene instrucciones para cambiar de proyecto
         /// </summary>
         [HttpGet("{projectId}/switch-instructions")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult<object> GetSwitchInstructions(string projectId)
         {
             try
@@ -230,6 +248,7 @@ namespace SW.PC.API.Backend.Controllers
         /// SOLO disponible en Development — en Production devuelve 403.
         /// </summary>
         [HttpPost("{projectId}/activate")]
+        [AllowAnonymous]
         public async Task<ActionResult<object>> ActivateProject(string projectId)
         {
             try
@@ -304,6 +323,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Recarga la configuración del proyecto (sin cambiar de proyecto)
         /// </summary>
         [HttpPost("reload")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult<object>> ReloadProjectContext()
         {
             try
@@ -366,6 +386,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Lista los backups disponibles del proyecto activo (según request)
         /// </summary>
         [HttpGet("backups")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult<object> GetBackups()
         {
             try
@@ -416,6 +437,7 @@ namespace SW.PC.API.Backend.Controllers
         /// Crea un backup del proyecto activo (según request)
         /// </summary>
         [HttpPost("backup")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<ActionResult<object>> CreateBackup([FromQuery] bool includeDatabase = true, [FromQuery] bool includeModels = true)
         {
             try
@@ -529,12 +551,14 @@ namespace SW.PC.API.Backend.Controllers
         /// Descarga un backup específico (del proyecto del request)
         /// </summary>
         [HttpGet("backup/{fileName}/download")]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public ActionResult DownloadBackup(string fileName)
         {
             try
             {
                 var backupsPath = _requestContext.BackupsPath;
-                var filePath = Path.Combine(backupsPath, fileName);
+                // 🔒 Solo un nombre de fichero dentro de la carpeta de copias
+                var filePath = Path.Combine(backupsPath, Path.GetFileName(fileName));
                 
                 if (!System.IO.File.Exists(filePath))
                 {

@@ -708,6 +708,12 @@ namespace SW.PC.API.Backend.Models.Excel
         public bool AuthShowLoginBanner { get; set; } = true;
 
         /// <summary>
+        /// Mostrar la lista de usuarios en la pantalla de login (Auth_ShowLoginUserList).
+        /// FALSE: el servidor no entrega la lista sin sesión y el usuario escribe su nombre.
+        /// </summary>
+        public bool AuthShowLoginUserList { get; set; } = true;
+
+        /// <summary>
         /// Clave secreta JWT (se genera automáticamente si está vacío)
         /// </summary>
         public string AuthJwtSecretKey { get; set; } = "";
@@ -919,12 +925,15 @@ namespace SW.PC.API.Backend.Models.Excel
         /// <summary>
         /// Teléfono de soporte técnico Aquafrisch
         /// </summary>
-        public string SupportPhoneNumber { get; set; } = "+34 900 123 456";
+        public string SupportPhoneNumber { get; set; } = DefaultSupportPhoneNumber;
 
         /// <summary>
         /// Email de soporte técnico Aquafrisch
         /// </summary>
-        public string SupportEmail { get; set; } = "soporte@aquafrisch.com";
+        public string SupportEmail { get; set; } = DefaultSupportEmail;
+
+        public const string DefaultSupportPhoneNumber = "+34 913800333";
+        public const string DefaultSupportEmail = "support@aquafrisch.com";
 
         /// <summary>
         /// Duración del desbloqueo temporal en minutos (tras código de soporte)

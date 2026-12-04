@@ -192,6 +192,18 @@ policy.WithOrigins("http://localhost:3001", "http://localhost:3000", "http://loc
 - Token passed via query string for WebSocket connections
 - Path-based routing: `/hubs/*` uses access_token parameter
 
+## 🔒 Autorización de la API
+
+- La API está cerrada por defecto: un endpoint sin atributo exige sesión (`Authorization/ApiAuthorization.cs`).
+- Un endpoint público se marca con `[AllowAnonymous]` y se añade, con su motivo, a `PublicActions` en `Tests/Authorization/ApiAuthorizationTests.cs`; si no, la prueba falla.
+- Quién llama y con qué rol se toma siempre de la sesión, nunca del cuerpo ni de la dirección de la petición.
+- Lo que la pantalla condiciona a un permiso de módulo lleva `[RequireModulePermission]` con ese mismo permiso. Quien puede ver una vista puede usar lo que hay en ella, así que se usa `"view"`.
+- Una acción que cambia algo lleva un rol o un permiso de módulo. Si solo debe exigir sesión, se declara con su motivo en `SessionOnlyChanges` (`Tests/Authorization/ApiAuthorizationTests.cs`); si no, la prueba falla.
+- Lo desactivado en `System Config` lo rechaza el servidor, no solo la pantalla.
+- Un endpoint de depuración va entre `#if DEBUG` y `#endif`: no existe en lo que se publica.
+- Un parámetro de `System Config` que guarda un secreto termina en `Password`, `Pass`, `Secret`, `SecretKey`, `ApiKey`, `Passphrase` o `Token`; así no sale por `GET /api/config/system`.
+- Frontend: el token se añade a las llamadas a `/api/` en un único punto (`src/services/authFetch.js`).
+
 ## 📁 Critical File Locations
 
 ### Backend Multi-Project Files

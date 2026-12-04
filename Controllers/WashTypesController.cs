@@ -12,6 +12,7 @@
 // - POST /api/wash-types/write-to-plc: Escribir tipo activo al PLC
 // ============================================================================
 
+using SW.PC.API.Backend.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +56,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(List<WashTypeListDto>), 200)]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<List<WashTypeListDto>>> GetAllWashTypes([FromQuery] bool includeInactive = false)
         {
             try
@@ -100,6 +102,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpGet("{id:int}")]
         [ProducesResponseType(typeof(WashTypeDetailDto), 200)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<WashTypeDetailDto>> GetWashType(int id)
         {
             try
@@ -157,6 +160,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost]
         [ProducesResponseType(typeof(WashTypeDetailDto), 201)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("WashTypes_Editor", "view")]
         public async Task<ActionResult<WashTypeDetailDto>> CreateWashType([FromBody] WashTypeCreateDto dto)
         {
             try
@@ -242,6 +246,7 @@ namespace SW.PC.API.Backend.Controllers
         [ProducesResponseType(typeof(WashTypeDetailDto), 200)]
         [ProducesResponseType(400)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("WashTypes_Editor", "view")]
         public async Task<ActionResult<WashTypeDetailDto>> UpdateWashType(int id, [FromBody] WashTypeCreateDto dto)
         {
             try
@@ -386,6 +391,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpGet("active")]
         [ProducesResponseType(typeof(ActiveWashTypeDto), 200)]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<ActiveWashTypeDto>> GetActiveWashType()
         {
             try
@@ -434,6 +440,7 @@ namespace SW.PC.API.Backend.Controllers
         [ProducesResponseType(typeof(ActiveWashTypeDto), 200)]
         [ProducesResponseType(400)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("WashTypesView", "view")]
         public async Task<ActionResult<ActiveWashTypeDto>> SelectWashType([FromBody] SelectWashTypeDto dto)
         {
             try
@@ -514,6 +521,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("write-to-plc")]
         [ProducesResponseType(typeof(WriteToPlcResponseDto), 200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("WashTypes_WritePLC1", "view")]
         public async Task<ActionResult<WriteToPlcResponseDto>> WriteToPlc()
         {
             try
@@ -548,6 +556,7 @@ namespace SW.PC.API.Backend.Controllers
         [ProducesResponseType(typeof(WriteToPlcResponseDto), 200)]
         [ProducesResponseType(400)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("WashTypes_WritePLC1", "view")]
         public async Task<ActionResult<WriteToPlcResponseDto>> WriteSpecificToPlc(int id)
         {
             try
@@ -595,6 +604,7 @@ namespace SW.PC.API.Backend.Controllers
         [ProducesResponseType(typeof(WriteToPlcResponseDto), 200)]
         [ProducesResponseType(400)]
         [ProducesResponseType(404)]
+        [RequireModulePermission("WashTypes_WritePLC2", "view")]
         public async Task<ActionResult<WriteToPlcResponseDto>> WriteSpecificToPlcAlternate(int id)
         {
             try
@@ -645,6 +655,7 @@ namespace SW.PC.API.Backend.Controllers
         [HttpPost("save-from-plc")]
         [ProducesResponseType(typeof(WashTypeDetailDto), 200)]
         [ProducesResponseType(400)]
+        [RequireModulePermission("WashTypes_Save", "view")]
         public async Task<ActionResult<WashTypeDetailDto>> SaveFromPlc([FromBody] SaveFromPlcDto dto)
         {
             try
@@ -842,6 +853,7 @@ namespace SW.PC.API.Backend.Controllers
         /// </summary>
         [HttpPost("seed")]
         [ProducesResponseType(200)]
+        [Authorize(Roles = "Administrator,SuperAdmin")]
         public async Task<IActionResult> SeedTestData()
         {
             try
